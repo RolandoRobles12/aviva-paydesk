@@ -13,7 +13,7 @@ import {
  * up once they complete the reset link and actually set one. So this is
  * what separates "invited, never finished" from "already using Paydesk".
  */
-function yaTieneContrasena(user: UserRecord): boolean {
+export function yaTieneContrasena(user: UserRecord): boolean {
   return user.providerData.some((p) => p.providerId === "password");
 }
 
@@ -99,4 +99,41 @@ export async function syncConcesionarioUsuarios(
   }
 
   return { invitados, yaActivos };
+}
+
+/**
+ * Qué tiendas debe ver un correo según el catálogo: dónde tiene acceso
+ * completo (`usuarios`) y dónde es asesor de ventas (`vendedores`).
+ *
+ * Sirve para reconstruir el claim de una cuenta de Firebase Auth que ya no
+ * existe aunque el correo siga en las tiendas (alguien la borró desde la
+ * consola, por ejemplo). En ese caso el correo de "crea tu contraseña" no
+ * llega nunca y Firebase no avisa: con la protección contra enumeración de
+ * correos, pedirlo para una cuenta inexistente responde "enviado" igual.
+ */
+export function accesosDeCorreo(
+  email: string,
+  tiendas: { concesionarioId: string; usuarios?: string[]; vendedores?: string[] }[],
+): { concesionarioIds: string[]; vendedorIds: string[] } {
+  const correo = email.trim().toLowerCase();
+  const tiene = (lista: string[] | undefined) =>
+    (lista ?? []).some((e) => e.trim().toLowerCase() === correo);
+  return {
+    concesionarioIds: tiendas.filter((t) => tiene(t.usuarios)).map((t) => t.concesionarioId),
+    vendedorIds: tiendas.filter((t) => tiene(t.vendedores)).map((t) => t.concesionarioId),
+  };
+}
+
+/**
+ * El `oobCode` de una liga de restablecer contraseña que generó Firebase.
+ * Es lo único que necesita nuestra pantalla /restablecer, así que con él se
+ * arma la liga directa a Paydesk en lugar de pasar por la página genérica
+ * de Firebase. Null si la liga no trae código.
+ */
+export function oobCodeDeLiga(liga: string): string | null {
+  try {
+    return new URL(liga).searchParams.get("oobCode") || null;
+  } catch {
+    return null;
+  }
 }

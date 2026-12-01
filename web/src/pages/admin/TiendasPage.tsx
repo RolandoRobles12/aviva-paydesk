@@ -5,8 +5,10 @@ import {
   adminGetRolloutCallable,
   adminSetRolloutCallable,
   adminSyncConstruramaCallable,
+  adminLigaContrasenaCallable,
   adminUpdateConcesionarioCallable,
   enviarRestablecerContrasena,
+  ligaRestablecer,
   type CapacitacionAdmin,
 } from "../../lib/firebase";
 import { capacitacionDeTienda } from "../../capacitacion/progreso";
@@ -461,6 +463,15 @@ function AvanceCorreoBadge({ avance }: { avance: CapacitacionAdmin | undefined }
 /** El correo de "restablecer contraseña" de una persona: enviando (ok null), enviado o con error. */
 type EstadoRestablecer = { ok: boolean | null; texto: string };
 
+/**
+ * La liga para crear la contraseña, sacada desde el panel para mandarla por
+ * otro medio: pidiéndola (cargando), lista para pegar, o con error.
+ */
+type EstadoLiga =
+  | { estado: "cargando" }
+  | { estado: "lista"; url: string; texto: string }
+  | { estado: "error"; texto: string };
+
 /** Lo que Firebase responde al pedir el correo, en algo que el admin pueda usar. */
 function mensajeErrorRestablecer(err: unknown): string {
   const code = (err as { code?: string })?.code;
@@ -474,8 +485,8 @@ function mensajeErrorRestablecer(err: unknown): string {
 /**
  * Una persona con acceso a la tienda: su correo, cómo va en la
  * capacitación, en qué otras tiendas trabaja y lo que se puede hacer con
- * ella. "Restablecer contraseña" solo aparece para quien ya está guardado:
- * a un correo recién agregado le llega la invitación al guardar.
+ * ella. "Reenviar correo" y "Copiar liga" solo aparecen para quien ya está
+ * guardado: a un correo recién agregado le llega la invitación al guardar.
  */
 function PersonaFila({
   email,
@@ -484,6 +495,8 @@ function PersonaFila({
   esNuevo,
   restablecer,
   onRestablecer,
+  liga,
+  onLiga,
   onQuitar,
   bloqueado,
 }: {
@@ -493,10 +506,13 @@ function PersonaFila({
   esNuevo: boolean;
   restablecer: EstadoRestablecer | undefined;
   onRestablecer: () => void;
+  liga: EstadoLiga | undefined;
+  onLiga: () => void;
   onQuitar: () => void;
   bloqueado: boolean;
 }) {
   const enviando = restablecer?.ok === null;
+  const sacandoLiga = liga?.estado === "cargando";
   return (
     <li className="adm-persona">
       <span className="adm-persona__info">
@@ -518,15 +534,26 @@ function PersonaFila({
       </span>
       <span className="adm-persona__acciones">
         {!esNuevo && (
-          <button
-            type="button"
-            className="adm-btn adm-btn--secundario adm-btn--chico"
-            onClick={onRestablecer}
-            disabled={enviando || bloqueado}
-            title="Le manda un correo con una liga para crear una contraseña nueva. También sirve para reenviar una invitación que no le llegó."
-          >
-            {enviando ? "Enviando..." : "Restablecer contraseña"}
-          </button>
+          <>
+            <button
+              type="button"
+              className="adm-btn adm-btn--secundario adm-btn--chico"
+              onClick={onRestablecer}
+              disabled={enviando || bloqueado}
+              title="Le manda otra vez el correo con la liga para crear su contraseña. Sirve si no le llegó la invitación o si olvidó su contraseña."
+            >
+              {enviando ? "Enviando..." : "Reenviar correo"}
+            </button>
+            <button
+              type="button"
+              className="adm-btn adm-btn--secundario adm-btn--chico"
+              onClick={onLiga}
+              disabled={sacandoLiga || bloqueado}
+              title="Si el correo no le llega: copia la liga para crear su contraseña y mándasela por WhatsApp."
+            >
+              {sacandoLiga ? "Generando..." : "Copiar liga"}
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -541,6 +568,24 @@ function PersonaFila({
       {restablecer && restablecer.ok !== null && (
         <span className="adm-persona__msg">
           <MensajeInline ok={restablecer.ok}>{restablecer.texto}</MensajeInline>
+        </span>
+      )}
+      {liga?.estado === "error" && (
+        <span className="adm-persona__msg">
+          <MensajeInline ok={false}>{liga.texto}</MensajeInline>
+        </span>
+      )}
+      {liga?.estado === "lista" && (
+        <span className="adm-persona__msg adm-persona__liga">
+          <MensajeInline ok>{liga.texto}</MensajeInline>
+          <input
+            type="text"
+            className="adm-mono"
+            readOnly
+            value={liga.url}
+            aria-label={`Liga para crear la contraseña de ${email}`}
+            onFocus={(e) => e.currentTarget.select()}
+          />
         </span>
       )}
     </li>
@@ -579,6 +624,7 @@ function EditarTiendaForm({
   // way to actually resend.
   const [fallidos, setFallidos] = useState<string[]>([]);
   const [restablecer, setRestablecer] = useState<Record<string, EstadoRestablecer>>({});
+  const [ligas, setLigas] = useState<Record<string, EstadoLiga>>({});
   // Solo a quien ya está guardado en la tienda se le puede mandar: un correo
   // recién agregado todavía no tiene cuenta, y recibe la invitación al guardar.
   const guardados = useMemo(
@@ -597,6 +643,48 @@ function EditarTiendaForm({
       }));
     } catch (err) {
       setRestablecer((r) => ({ ...r, [email]: { ok: false, texto: mensajeErrorRestablecer(err) } }));
+    }
+  }
+
+  /**
+   * Para cuando el correo no llega (filtro del proveedor, spam): la misma
+   * liga que trae ese correo, copiada para mandarla por WhatsApp. Si el
+   * portapapeles no está disponible, la liga queda a la vista para copiarla
+   * a mano.
+   */
+  async function sacarLiga(email: string) {
+    setLigas((l) => ({ ...l, [email]: { estado: "cargando" } }));
+    try {
+      const { data } = await adminLigaContrasenaCallable({
+        concesionarioId: tienda.concesionarioId,
+        email,
+      });
+      const url = ligaRestablecer(data.oobCode);
+      let copiada = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        copiada = true;
+      } catch {
+        // Sin permiso de portapapeles: la liga se muestra abajo para copiarla.
+      }
+      const partes = [
+        copiada ? "Liga copiada." : "Copia esta liga.",
+        "Mándasela por WhatsApp: sirve una sola vez y vence en 1 hora.",
+      ];
+      if (data.cuentaRecreada) {
+        partes.push("Su cuenta no existía (por eso no le llegaba el correo) y se volvió a crear.");
+      } else if (!data.tieneContrasena) {
+        partes.push("Todavía no ha creado su contraseña.");
+      }
+      setLigas((l) => ({ ...l, [email]: { estado: "lista", url, texto: partes.join(" ") } }));
+    } catch (err) {
+      setLigas((l) => ({
+        ...l,
+        [email]: {
+          estado: "error",
+          texto: err instanceof Error ? err.message : "No se pudo generar la liga. Intenta de nuevo.",
+        },
+      }));
     }
   }
 
@@ -778,7 +866,8 @@ function EditarTiendaForm({
           <p className="adm-field__ayuda">
             Cualquiera de estos correos puede entrar a esta tienda con su propia contraseña. Un
             correo puede tener acceso a más de una tienda. Si alguien olvidó su contraseña o no le
-            llegó la invitación, usa “Restablecer contraseña”.
+            llegó la invitación, usa “Reenviar correo”; si el correo sigue sin llegarle, usa
+            “Copiar liga” y mándasela por WhatsApp.
           </p>
           {usuarios.length === 0 ? (
             <p className="adm-personas__vacio">Todavía nadie tiene acceso a esta tienda.</p>
@@ -793,6 +882,8 @@ function EditarTiendaForm({
                   esNuevo={!guardados.has(email)}
                   restablecer={restablecer[email]}
                   onRestablecer={() => enviarRestablecer(email)}
+                  liga={ligas[email]}
+                  onLiga={() => sacarLiga(email)}
                   onQuitar={() => quitarCorreo(email)}
                   bloqueado={ocupado}
                 />
@@ -850,6 +941,8 @@ function EditarTiendaForm({
                   esNuevo={!guardados.has(email)}
                   restablecer={restablecer[email]}
                   onRestablecer={() => enviarRestablecer(email)}
+                  liga={ligas[email]}
+                  onLiga={() => sacarLiga(email)}
                   onQuitar={() => setVendedores(vendedores.filter((v) => v !== email))}
                   bloqueado={ocupado}
                 />

@@ -376,6 +376,27 @@ export const adminUpdateConcesionarioCallable = httpsCallable<
   }
 >(functions, "adminUpdateConcesionario");
 
+/**
+ * La liga para crear o restablecer la contraseña de alguien de la tienda,
+ * sin mandar correo: para cuando el correo de Firebase no le llega.
+ * Devuelve el código; la liga completa la arma `ligaRestablecer`.
+ */
+export const adminLigaContrasenaCallable = httpsCallable<
+  { concesionarioId: string; email: string },
+  {
+    oobCode: string;
+    /** false: nunca terminó de crear su contraseña (la invitación sigue pendiente). */
+    tieneContrasena: boolean;
+    /** La cuenta no existía en Firebase Auth y se volvió a crear con sus tiendas. */
+    cuentaRecreada: boolean;
+  }
+>(functions, "adminLigaContrasena");
+
+/** La liga directa a nuestra pantalla /restablecer, la misma a la que lleva el correo. */
+export function ligaRestablecer(oobCode: string): string {
+  return `${window.location.origin}/restablecer?oobCode=${encodeURIComponent(oobCode)}`;
+}
+
 export const adminGetFieldDictionaryCallable = httpsCallable<
   void,
   { campos: FieldDictionary; defaults: FieldDictionary }
