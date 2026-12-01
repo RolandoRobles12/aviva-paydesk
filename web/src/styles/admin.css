@@ -1522,6 +1522,18 @@
   flex-basis: 100%;
 }
 
+.adm-persona__liga {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.adm-persona__liga input {
+  width: 100%;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+
 .adm-personas__vacio {
   margin: 0 0 0.75rem;
   padding: 0.9rem;

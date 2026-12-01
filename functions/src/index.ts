@@ -25,6 +25,7 @@ export { getVale } from "./http/getVale";
 // --- Admin (Firebase Auth email/password + `admin` claim) ---
 export { adminListConcesionarios } from "./http/admin/listConcesionarios";
 export { adminUpdateConcesionario } from "./http/admin/updateConcesionario";
+export { adminLigaContrasena } from "./http/admin/ligaContrasena";
 export {
   adminGetFieldDictionary,
   adminSetFieldDictionary,
