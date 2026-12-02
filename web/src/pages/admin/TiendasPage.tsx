@@ -647,8 +647,9 @@ function EditarTiendaForm({
   }
 
   /**
-   * Para cuando el correo no llega (filtro del proveedor, spam): la misma
-   * liga que trae ese correo, copiada para mandarla por WhatsApp. Si el
+   * Para cuando el correo no llega (filtro del proveedor, spam): una liga
+   * de Paydesk de 24 horas (la del correo de Firebase vence en una), copiada
+   * para mandarla por WhatsApp. Si el
    * portapapeles no está disponible, la liga queda a la vista para copiarla
    * a mano.
    */
@@ -659,7 +660,7 @@ function EditarTiendaForm({
         concesionarioId: tienda.concesionarioId,
         email,
       });
-      const url = ligaRestablecer(data.oobCode);
+      const url = ligaRestablecer(data.liga);
       let copiada = false;
       try {
         await navigator.clipboard.writeText(url);
@@ -669,7 +670,7 @@ function EditarTiendaForm({
       }
       const partes = [
         copiada ? "Liga copiada." : "Copia esta liga.",
-        "Mándasela por WhatsApp: sirve una sola vez y vence en 1 hora.",
+        "Mándasela por WhatsApp: sirve una sola vez, vence en 24 horas, y deja sin efecto las ligas que hayas sacado antes para este correo.",
       ];
       if (data.cuentaRecreada) {
         partes.push("Su cuenta no existía (por eso no le llegaba el correo) y se volvió a crear.");

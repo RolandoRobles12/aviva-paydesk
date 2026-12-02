@@ -4,7 +4,8 @@ import { getAuth } from "firebase-admin/auth";
 import { assertAdmin } from "../../auth/adminGuard";
 import { getConcesionario, listConcesionarios } from "../../firestore/concesionariosRepository";
 import { setConcesionarioUserStores } from "../../firestore/concesionarioUsersRepository";
-import { accesosDeCorreo, oobCodeDeLiga, yaTieneContrasena } from "../../concesionario/userSync";
+import { accesosDeCorreo, yaTieneContrasena } from "../../concesionario/userSync";
+import { crearLigaContrasena } from "../../firestore/ligasContrasenaRepository";
 
 interface LigaContrasenaRequest {
   concesionarioId?: string;
@@ -18,8 +19,12 @@ interface LigaContrasenaRequest {
  *
  * Existe porque hay tiendas a las que el correo de Firebase no les llega
  * (lo frena el filtro de su proveedor, cae en spam, el buzón no existe), y
- * reenviarlo con "Restablecer contraseña" solo repite el mismo envío. La
- * liga es la misma que trae ese correo: sirve una vez y vence en una hora.
+ * reenviarlo con "Restablecer contraseña" solo repite el mismo envío.
+ *
+ * No es la liga de Firebase (vence en una hora y no se puede cambiar): es
+ * una liga de Paydesk que dura 24 horas, sirve una vez, y deja sin efecto
+ * las que se generaron antes para la misma persona. Ver
+ * firestore/ligasContrasenaRepository.ts.
  *
  * Solo para correos que ya están guardados en esa tienda, así el panel no
  * se vuelve una forma de sacar ligas de cualquier cuenta (de un admin, por
@@ -63,10 +68,11 @@ export const adminLigaContrasena = onCall<LigaContrasenaRequest>(
       cuentaRecreada = true;
     }
 
-    const oobCode = oobCodeDeLiga(await auth.generatePasswordResetLink(email));
-    if (!oobCode) {
-      throw new HttpsError("internal", "Firebase no devolvió una liga válida. Intenta de nuevo.");
-    }
+    const liga = await crearLigaContrasena({
+      uid: user.uid,
+      email,
+      creadaPor: admin.email ?? admin.uid,
+    });
     const tieneContrasena = yaTieneContrasena(user);
 
     logger.info(
@@ -75,6 +81,6 @@ export const adminLigaContrasena = onCall<LigaContrasenaRequest>(
         (cuentaRecreada ? " — la cuenta no existía y se volvió a crear" : ""),
     );
 
-    return { oobCode, tieneContrasena, cuentaRecreada };
+    return { liga, tieneContrasena, cuentaRecreada };
   },
 );

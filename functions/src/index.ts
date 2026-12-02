@@ -21,6 +21,7 @@ export { getVendedorClientes } from "./http/getVendedorClientes";
 
 // --- Cliente final (sin sesión: el token de la URL es lo que autoriza) ---
 export { getVale } from "./http/getVale";
+export { verLigaContrasena, crearContrasenaConLiga } from "./http/ligaContrasena";
 
 // --- Admin (Firebase Auth email/password + `admin` claim) ---
 export { adminListConcesionarios } from "./http/admin/listConcesionarios";

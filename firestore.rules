@@ -111,6 +111,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Ligas de contraseña de 24 h que copia un admin (solo el hash del
+    // token). Las usan verLigaContrasena / crearContrasenaConLiga.
+    match /paydesk_ligas_contrasena/{hash} {
+      allow read, write: if false;
+    }
+
     // Uso del portal: lotes de eventos (pantallas, toques, errores, pasos)
     // y grabaciones de sesión con sus pedazos. Entran por
     // registrarInteracciones / subirGrabacion, que toman la identidad del

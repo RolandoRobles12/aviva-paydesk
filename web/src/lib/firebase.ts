@@ -384,7 +384,8 @@ export const adminUpdateConcesionarioCallable = httpsCallable<
 export const adminLigaContrasenaCallable = httpsCallable<
   { concesionarioId: string; email: string },
   {
-    oobCode: string;
+    /** Token de la liga de Paydesk: dura 24 horas y sirve una vez. */
+    liga: string;
     /** false: nunca terminó de crear su contraseña (la invitación sigue pendiente). */
     tieneContrasena: boolean;
     /** La cuenta no existía en Firebase Auth y se volvió a crear con sus tiendas. */
@@ -392,10 +393,25 @@ export const adminLigaContrasenaCallable = httpsCallable<
   }
 >(functions, "adminLigaContrasena");
 
-/** La liga directa a nuestra pantalla /restablecer, la misma a la que lleva el correo. */
-export function ligaRestablecer(oobCode: string): string {
-  return `${window.location.origin}/restablecer?oobCode=${encodeURIComponent(oobCode)}`;
+/**
+ * La liga a nuestra pantalla /restablecer con una liga de Paydesk (24 h).
+ * El correo de Firebase llega a la misma pantalla, pero con `oobCode`.
+ */
+export function ligaRestablecer(liga: string): string {
+  return `${window.location.origin}/restablecer?liga=${encodeURIComponent(liga)}`;
 }
+
+/** A qué correo es una liga de Paydesk, si sigue válida. Sin sesión. */
+export const verLigaContrasenaCallable = httpsCallable<
+  { liga: string },
+  { email: string; expira: string }
+>(functions, "verLigaContrasena");
+
+/** Guarda la contraseña con una liga de Paydesk. Sin sesión. */
+export const crearContrasenaConLigaCallable = httpsCallable<
+  { liga: string; password: string },
+  { ok: true; email: string }
+>(functions, "crearContrasenaConLiga");
 
 export const adminGetFieldDictionaryCallable = httpsCallable<
   void,
