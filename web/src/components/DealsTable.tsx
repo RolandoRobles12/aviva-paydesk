@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PayDeskDeal, RevisionDocumento, VerificacionDocumento } from "../types/deal";
 import type { FieldLabels } from "../types/admin";
 import { ArchivoLink } from "./ArchivoLink";
@@ -371,6 +372,7 @@ export function DealsTable({
   permitirCorregir = false,
   origenDisposicion,
   onAvisoDesembolso,
+  notaCliente,
 }: {
   deals: PayDeskDeal[];
   /** From the admin's Etiquetas config. Falls back to DEFAULT_LABELS for any missing key. */
@@ -410,6 +412,8 @@ export function DealsTable({
    * de una solicitud con comprobante verificado. Omitir en la tienda.
    */
   onAvisoDesembolso?: (dealId: string) => void;
+  /** Vista del admin: una línea bajo el nombre del cliente (número de solicitud, cuánto lleva esperando). */
+  notaCliente?: (deal: PayDeskDeal) => ReactNode;
 }) {
   const l = { ...DEFAULT_LABELS, ...labels };
   const mostrarTienda = Object.keys(concesionarioNombres ?? {}).length > 1;
@@ -491,6 +495,7 @@ export function DealsTable({
                     Anterior
                   </span>
                 )}
+                {notaCliente && <div className="cell-cliente__nota">{notaCliente(deal)}</div>}
               </td>
               {mostrarTienda && (
                 <td className="cell-tienda">

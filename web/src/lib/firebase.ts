@@ -427,17 +427,37 @@ export const adminRevokeAdminCallable = httpsCallable<
   { ok: true }
 >(functions, "adminRevokeAdmin");
 
-export const adminGetConcesionarioDealsCallable = httpsCallable<
-  { concesionarioId: string },
+export interface TiendaSolicitudes {
+  concesionarioId: string;
+  nombre: string;
+  numero: string | null;
+  /** Correos con acceso a la tienda: a quién buscar para dar seguimiento. */
+  usuarios: string[];
+  rolloutDesde: string | null;
+}
+
+/** Todas las solicitudes vivas de todas las tiendas, para /admin/solicitudes. */
+export const adminListSolicitudesCallable = httpsCallable<
+  void,
   {
-    concesionario: PayDeskConcesionario;
     deals: PayDeskDeal[];
+    tiendas: TiendaSolicitudes[];
     labels: FieldLabels;
     etapas: EtapaConfig[];
-    rolloutDesde: string | null;
     origenDisposicion: OrigenDisposicion;
   }
->(functions, "adminGetConcesionarioDeals");
+>(functions, "adminListSolicitudes");
+
+/** La verificación de los documentos de las solicitudes en pantalla (máximo 60). */
+export const adminVerificacionesSolicitudesCallable = httpsCallable<
+  { dealIds: string[] },
+  {
+    verificaciones: Record<
+      string,
+      { cotizacion: VerificacionDocumento | null; comprobante: VerificacionDocumento | null }
+    >;
+  }
+>(functions, "adminVerificacionesSolicitudes");
 
 export const adminGetFieldLabelsCallable = httpsCallable<
   void,

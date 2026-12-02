@@ -65,7 +65,7 @@ const ESTADOS: Array<{ id: FiltroEstado; label: string; hint: string }> = [
   },
 ];
 
-const PERIODOS: Array<{ id: FiltroPeriodo; label: string }> = [
+export const PERIODOS: Array<{ id: FiltroPeriodo; label: string }> = [
   { id: "hoy", label: "Hoy" },
   { id: "semana", label: "Esta semana" },
   { id: "mes", label: "Este mes" },

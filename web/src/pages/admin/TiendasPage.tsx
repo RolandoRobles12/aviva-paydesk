@@ -292,7 +292,7 @@ export function TiendasPage() {
                     >
                       {t.usuarios.length === 0 ? "Invitar" : "Editar"}
                     </button>
-                    <Link to={`/admin/tiendas/${t.concesionarioId}`} className="adm-btn adm-btn--texto adm-btn--chico">
+                    <Link to={`/admin/solicitudes?tienda=${encodeURIComponent(t.concesionarioId)}`} className="adm-btn adm-btn--texto adm-btn--chico">
                       Ver solicitudes
                     </Link>
                   </span>
@@ -332,7 +332,7 @@ export function TiendasPage() {
                     >
                       {t.usuarios.length === 0 ? "Invitar" : "Editar"}
                     </button>
-                    <Link to={`/admin/tiendas/${t.concesionarioId}`} className="adm-btn adm-btn--texto adm-btn--chico">
+                    <Link to={`/admin/solicitudes?tienda=${encodeURIComponent(t.concesionarioId)}`} className="adm-btn adm-btn--texto adm-btn--chico">
                       Ver solicitudes
                     </Link>
                   </span>

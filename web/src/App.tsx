@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { LoginPage } from "./pages/LoginPage";
 import { RestablecerContrasenaPage } from "./pages/RestablecerContrasenaPage";
 import { ConcesionarioLayout } from "./pages/ConcesionarioLayout";
@@ -37,7 +37,7 @@ import { OcrPage } from "./pages/admin/OcrPage";
 import { EtapasPage } from "./pages/admin/EtapasPage";
 import { EtapaFechasPage } from "./pages/admin/EtapaFechasPage";
 import { AdminsPage } from "./pages/admin/AdminsPage";
-import { ConcesionarioPreviewPage } from "./pages/admin/ConcesionarioPreviewPage";
+import { SolicitudesAdminPage } from "./pages/admin/SolicitudesAdminPage";
 import { EtiquetasPage } from "./pages/admin/EtiquetasPage";
 import { ValesPage } from "./pages/admin/ValesPage";
 import { ReporteValesPage } from "./pages/admin/ReporteValesPage";
@@ -47,6 +47,14 @@ import { UsoGrabacionPage } from "./pages/admin/UsoGrabacionPage";
 
 function soloSuper(pagina: React.ReactNode) {
   return <SoloSuperAdmin>{pagina}</SoloSuperAdmin>;
+}
+
+/** Ligas viejas a la vista de una tienda: ahora es Solicitudes filtrada a ella. */
+function SolicitudesDeTienda() {
+  const { concesionarioId } = useParams<{ concesionarioId: string }>();
+  return (
+    <Navigate to={`/admin/solicitudes?tienda=${encodeURIComponent(concesionarioId ?? "")}`} replace />
+  );
 }
 
 export function App() {
@@ -133,10 +141,12 @@ export function App() {
         <Route path="inicio" element={<InicioPage />} />
 
         {/* Día a día: cualquier administrador */}
+        <Route path="solicitudes" element={<SolicitudesAdminPage />} />
         <Route path="revision" element={<RevisionPage />} />
         <Route path="revision/tiendas" element={<DocumentosPorTiendaPage />} />
         <Route path="tiendas" element={<TiendasPage />} />
-        <Route path="tiendas/:concesionarioId" element={<ConcesionarioPreviewPage />} />
+        {/* La vista de una tienda es la de Solicitudes, filtrada a ella. */}
+        <Route path="tiendas/:concesionarioId" element={<SolicitudesDeTienda />} />
         <Route path="vales" element={<ValesPage />} />
         <Route path="reporte-vales" element={<ReporteValesPage />} />
         <Route path="metricas" element={<MetricasPage />} />

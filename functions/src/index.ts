@@ -67,7 +67,7 @@ export {
   adminRevokeAdmin,
   adminSetAdminRol,
 } from "./http/admin/admins";
-export { adminGetConcesionarioDeals } from "./http/admin/viewConcesionarioDeals";
+export { adminListSolicitudes, adminVerificacionesSolicitudes } from "./http/admin/solicitudes";
 export { adminUploadCotizacion } from "./http/admin/uploadCotizacion";
 export { adminUploadComprobante } from "./http/admin/uploadComprobante";
 export { adminSyncConstrurama } from "./http/admin/syncConstrurama";

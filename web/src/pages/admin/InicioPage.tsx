@@ -4,11 +4,13 @@ import {
   adminEstadoSistemaCallable,
   adminListConcesionariosCallable,
   adminListRevisionesCallable,
+  adminListSolicitudesCallable,
   auth,
   type EstadoSistema,
 } from "../../lib/firebase";
 import { useEsSuperAdmin } from "../../lib/adminRol";
 import { Card, Cargando, Notice, PageHeader } from "../../components/admin/ui";
+import { PENDIENTES, resumenPendientes, textoDias, DIAS_ATRASO, type Pendiente, type ResumenPendiente } from "../../lib/seguimiento";
 
 function horasDesde(iso: string): number {
   return Math.floor((Date.now() - Date.parse(iso)) / 3_600_000);
@@ -74,6 +76,8 @@ export function InicioPage() {
   const [revisiones, setRevisiones] = useState<{ total: number; masAntigua: number | null } | null>(null);
   const [sinUsuarios, setSinUsuarios] = useState<number | null>(null);
   const [estado, setEstado] = useState<EstadoSistema | null>(null);
+  const [seguimiento, setSeguimiento] = useState<Record<Pendiente, ResumenPendiente> | null>(null);
+  const [errorSeguimiento, setErrorSeguimiento] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,6 +87,12 @@ export function InicioPage() {
         setRevisiones({ total: subidas.length, masAntigua: subidas.length ? Math.max(...subidas) : null });
       })
       .catch((err) => setError(err instanceof Error ? err.message : "No se pudo cargar."));
+    adminListSolicitudesCallable()
+      .then(({ data }) => {
+        const rollout = Object.fromEntries(data.tiendas.map((t) => [t.concesionarioId, t.rolloutDesde]));
+        setSeguimiento(resumenPendientes(data.deals, rollout));
+      })
+      .catch(() => setErrorSeguimiento(true));
     adminListConcesionariosCallable()
       .then(({ data }) => setSinUsuarios(data.concesionarios.filter((c) => c.usuarios.length === 0).length))
       .catch(() => setSinUsuarios(null));
@@ -103,6 +113,44 @@ export function InicioPage() {
         descripcion="Lo que necesita atención hoy."
       />
       {error && <Notice tono="error">{error}</Notice>}
+
+      <Card
+        titulo="Seguimiento de solicitudes"
+        descripcion="Clientes detenidos en un paso. Entra a cada lista para ver quién lleva más tiempo esperando."
+        acciones={
+          <Link to="/admin/solicitudes" className="adm-btn adm-btn--secundario adm-btn--chico">
+            Ver todas
+          </Link>
+        }
+      >
+        {errorSeguimiento ? (
+          <Notice tono="error">No se pudieron cargar las solicitudes.</Notice>
+        ) : seguimiento === null ? (
+          <Cargando />
+        ) : (
+          <div className="adm-seguimiento">
+            {PENDIENTES.map((p) => {
+              const r = seguimiento[p.id];
+              const atrasada = r.masAntigua !== null && r.masAntigua > DIAS_ATRASO;
+              return (
+                <Link key={p.id} to={`/admin/solicitudes?pendiente=${p.id}`} className="adm-seguimiento__item">
+                  <span
+                    className={`adm-resumen__numero${r.total > 0 && p.id !== "cotizacion" ? " adm-resumen__numero--atencion" : ""}`}
+                  >
+                    {r.total.toLocaleString("es-MX")}
+                  </span>
+                  <span className="adm-resumen__titulo">{p.label}</span>
+                  <span className={`adm-resumen__nota${atrasada ? " adm-seguimiento__atrasada" : ""}`}>
+                    {r.total === 0 || r.masAntigua === null
+                      ? "Nada esperando."
+                      : `La más antigua: ${textoDias(r.masAntigua)}`}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </Card>
 
       <div className="adm-grid">
         <Card>
