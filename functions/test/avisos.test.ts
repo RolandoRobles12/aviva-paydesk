@@ -65,6 +65,24 @@ describe("aviso de listo para desembolso", () => {
     expect(json).not.toContain("ya tiene fecha de desembolso");
   });
 
+  it("el reenviado desde el panel dice quién lo reenvió y acepta la fecha guardada como ISO", () => {
+    const m = construirMensaje(
+      {
+        evento: "comprobante_listo_desembolso",
+        dealId: "9",
+        fechaEntrega: "2026-11-24T00:00:00.000Z",
+        verificadoPor: { como: "reenvio", por: "ana@aviva.com" },
+      },
+      ctxDeal,
+      "u",
+      url,
+    );
+    const json = JSON.stringify(m.blocks);
+    expect(json).toContain("aviso reenviado por ana@aviva.com");
+    expect(json).toContain("24/11/2026");
+    expect(json).toContain("Abrir solicitud en HubSpot");
+  });
+
   it("dice quién lo aprobó y advierte si ya se desembolsó", () => {
     const m = construirMensaje(
       {

@@ -79,6 +79,21 @@ function IconoEscanear() {
   );
 }
 
+function IconoSlack() {
+  return (
+    <svg className="accion-fila__icono" viewBox="0 0 16 16" aria-hidden focusable="false">
+      <path
+        d="M14 2 7 9M14 2l-4.5 12-2.5-5-5-2.5L14 2Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function IconoSubir() {
   return (
     <svg className="accion-fila__icono" viewBox="0 0 16 16" aria-hidden focusable="false">
@@ -355,6 +370,7 @@ export function DealsTable({
   mostrarVerificacion = false,
   permitirCorregir = false,
   origenDisposicion,
+  onAvisoDesembolso,
 }: {
   deals: PayDeskDeal[];
   /** From the admin's Etiquetas config. Falls back to DEFAULT_LABELS for any missing key. */
@@ -389,6 +405,11 @@ export function DealsTable({
   mostrarVerificacion?: boolean;
   /** Vista del admin: permite reemplazar documentos ya verificados. La tienda no puede. */
   permitirCorregir?: boolean;
+  /**
+   * Vista del admin: reenvía a Slack el aviso de "listo para desembolso"
+   * de una solicitud con comprobante verificado. Omitir en la tienda.
+   */
+  onAvisoDesembolso?: (dealId: string) => void;
 }) {
   const l = { ...DEFAULT_LABELS, ...labels };
   const mostrarTienda = Object.keys(concesionarioNombres ?? {}).length > 1;
@@ -546,6 +567,17 @@ export function DealsTable({
                   }
                 />
                 {mostrarVerificacion && <VerificacionTag v={deal.comprobanteOcr} />}
+                {onAvisoDesembolso && deal.comprobanteEntregaEstatus === "completado" && (
+                  <button
+                    type="button"
+                    className="accion-fila"
+                    title="Reenvía al canal de Slack el aviso de que esta solicitud está lista para desembolso"
+                    onClick={() => onAvisoDesembolso(deal.dealId)}
+                  >
+                    <IconoSlack />
+                    Avisar en Slack
+                  </button>
+                )}
               </td>
               <td>
                 <DateCell iso={deal.desembolsoFecha} />

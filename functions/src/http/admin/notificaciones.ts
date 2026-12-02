@@ -1,6 +1,6 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions/v2";
-import { assertSuperAdmin } from "../../auth/adminGuard";
+import { assertAdmin, assertSuperAdmin } from "../../auth/adminGuard";
 import {
   EVENTOS_NOTIFICACION,
   esEvento,
@@ -9,8 +9,8 @@ import {
   type DestinoNotificacion,
   type NotificacionesConfig,
 } from "../../firestore/notificacionesRepository";
-import { enviarPrueba } from "../../notificaciones/notificar";
-import { SlackError } from "../../notificaciones/slack";
+import { enviarPrueba, reenviarAvisoDesembolso } from "../../notificaciones/notificar";
+import { explicarErrorSlack } from "../../notificaciones/slack";
 
 export const adminGetNotificaciones = onCall({ region: "us-central1" }, async (request) => {
   assertSuperAdmin(request);
@@ -75,19 +75,6 @@ export const adminSetNotificaciones = onCall<{ config?: Partial<NotificacionesCo
   },
 );
 
-/** Traduce los errores de Slack más comunes a algo que el admin pueda corregir. */
-const ERRORES_SLACK: Record<string, string> = {
-  not_authed: "Falta el token del bot (secreto SLACK_BOT_TOKEN).",
-  invalid_auth: "El token del bot de Slack no es válido.",
-  account_inactive: "El token del bot de Slack fue revocado.",
-  channel_not_found:
-    "No se encontró el canal. Si es privado, invita al bot al canal; si no, revisa el nombre o usa su ID.",
-  not_in_channel: "El bot no está en el canal. Invítalo con /invite.",
-  users_not_found: "No hay ningún usuario de Slack con ese correo.",
-  missing_scope:
-    "Al bot le faltan permisos. Necesita chat:write, chat:write.public, im:write y users:read.email.",
-};
-
 export const adminProbarNotificacion = onCall<{ destino?: Partial<DestinoNotificacion> }>(
   { region: "us-central1", secrets: ["SLACK_BOT_TOKEN"] },
   async (request) => {
@@ -98,13 +85,34 @@ export const adminProbarNotificacion = onCall<{ destino?: Partial<DestinoNotific
       return { ok: true as const, mensaje: "Mensaje de prueba enviado." };
     } catch (err) {
       logger.warn("adminProbarNotificacion: falló", err);
-      const mensaje =
-        err instanceof SlackError
-          ? (ERRORES_SLACK[err.codigo] ?? `Slack respondió: ${err.codigo}`)
-          : err instanceof Error && err.message.includes("SLACK_BOT_TOKEN")
-            ? ERRORES_SLACK.not_authed
-            : "No se pudo enviar el mensaje de prueba.";
-      return { ok: false as const, mensaje };
+      return { ok: false as const, mensaje: explicarErrorSlack(err) };
+    }
+  },
+);
+
+/**
+ * Reenvía a Slack el aviso de "listo para desembolso" de una solicitud,
+ * desde la vista de solicitudes de una tienda. Para cuando el aviso
+ * automático no llegó; cualquier administrador puede, porque es parte del
+ * día a día y no cambia ninguna configuración.
+ */
+export const adminReenviarAvisoDesembolso = onCall<{ dealId?: string }>(
+  { region: "us-central1", secrets: ["SLACK_BOT_TOKEN", "HUBSPOT_PRIVATE_APP_TOKEN"] },
+  async (request) => {
+    const admin = assertAdmin(request);
+    const dealId = typeof request.data?.dealId === "string" ? request.data.dealId.trim() : "";
+    if (!dealId) throw new HttpsError("invalid-argument", "dealId es requerido.");
+    const por = admin.email ?? admin.uid;
+    try {
+      const resultado = await reenviarAvisoDesembolso(dealId, por);
+      logger.info(
+        `adminReenviarAvisoDesembolso: deal ${dealId} por ${por}`,
+        resultado.ok ? resultado.destinos : resultado.mensaje,
+      );
+      return resultado;
+    } catch (err) {
+      logger.error(`adminReenviarAvisoDesembolso: falló el deal ${dealId}`, err);
+      return { ok: false as const, mensaje: explicarErrorSlack(err) };
     }
   },
 );

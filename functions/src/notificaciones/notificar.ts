@@ -7,7 +7,7 @@ import {
   type DestinoNotificacion,
   type EventoNotificacion,
 } from "../firestore/notificacionesRepository";
-import { publicar, resolverCanal } from "./slack";
+import { explicarErrorSlack, publicar, resolverCanal } from "./slack";
 import { urlDealHubspot } from "../hubspot/ligas";
 
 type TipoDocumento = "cotizacion" | "comprobante";
@@ -17,7 +17,9 @@ export type VerificadoPor =
   | { como: "automatica" }
   | { como: "sin_verificacion" }
   | { como: "revision"; por: string }
-  | { como: "admin" };
+  | { como: "admin" }
+  /** Aviso reenviado a mano desde el panel: el comprobante ya estaba verificado. */
+  | { como: "reenvio"; por: string };
 
 export type Aviso =
   | { evento: "documento_en_revision"; dealId: string; tipo: TipoDocumento; motivos: string[] }
@@ -94,6 +96,8 @@ function textoVerificacion(v: VerificadoPor): string {
       return `Aprobado en revisión por ${esc(v.por)}`;
     case "admin":
       return "Lo subió un administrador desde el panel";
+    case "reenvio":
+      return `Ya verificado en Paydesk · aviso reenviado por ${esc(v.por)}`;
   }
 }
 
@@ -279,6 +283,71 @@ export async function notificar(aviso: Aviso): Promise<{ entregados: number }> {
     logger.error(`notificar: falló el aviso ${aviso.evento}`, err);
     return { entregados: 0 };
   }
+}
+
+export type ResultadoReenvio =
+  | { ok: true; destinos: { destino: string; ok: boolean; mensaje: string }[] }
+  | { ok: false; mensaje: string };
+
+function nombreDestino(d: Pick<DestinoNotificacion, "tipo" | "valor">): string {
+  return d.tipo === "canal" && !d.valor.startsWith("#") && !/^[CG][A-Z0-9]+$/.test(d.valor)
+    ? `#${d.valor}`
+    : d.valor;
+}
+
+/**
+ * Reenvía a mano el aviso de "listo para desembolso" de una solicitud, para
+ * cuando el automático no llegó. A diferencia de `notificar`, no se lo
+ * calla: devuelve, por destino, si llegó o el error de Slack explicado, para
+ * que el administrador sepa qué corregir.
+ *
+ * Se manda aunque los avisos estén apagados en /admin/notificaciones: quien
+ * pulsa el botón lo pidió explícitamente. Los destinos son los suscritos a
+ * `comprobante_listo_desembolso`.
+ */
+export async function reenviarAvisoDesembolso(
+  dealId: string,
+  enviadoPor: string,
+): Promise<ResultadoReenvio> {
+  const deal = await getDeal(dealId);
+  if (!deal) return { ok: false, mensaje: "No se encontró la solicitud." };
+  if (deal.comprobanteEntregaEstatus !== "completado") {
+    return {
+      ok: false,
+      mensaje: "El comprobante de entrega de esta solicitud todavía no está verificado.",
+    };
+  }
+  const config = await getNotificacionesConfig();
+  const destinos = config.destinos.filter((d) => d.eventos.includes("comprobante_listo_desembolso"));
+  if (destinos.length === 0) {
+    return {
+      ok: false,
+      mensaje:
+        "Ningún destino recibe el aviso “Listo para desembolso”. Actívalo en Notificaciones.",
+    };
+  }
+
+  const mensaje = construirMensaje(
+    {
+      evento: "comprobante_listo_desembolso",
+      dealId,
+      fechaEntrega: deal.comprobanteFechaEntrega ?? null,
+      verificadoPor: { como: "reenvio", por: enviadoPor },
+    },
+    await contexto(dealId),
+    `${env.payDeskBaseUrl}/admin/revision`,
+    await urlDealHubspot(dealId),
+  );
+  const resultados = await Promise.allSettled(destinos.map((d) => enviarA(d, mensaje)));
+  return {
+    ok: true,
+    destinos: resultados.map((r, i) => {
+      const destino = nombreDestino(destinos[i]);
+      if (r.status === "fulfilled") return { destino, ok: true, mensaje: "Enviado." };
+      logger.warn(`reenviarAvisoDesembolso: no llegó a ${destino} (deal ${dealId})`, r.reason);
+      return { destino, ok: false, mensaje: explicarErrorSlack(r.reason) };
+    }),
+  };
 }
 
 /** Para el botón de prueba del admin: lanza el error real de Slack, a diferencia de `notificar`. */

@@ -55,6 +55,7 @@ export {
   adminGetNotificaciones,
   adminSetNotificaciones,
   adminProbarNotificacion,
+  adminReenviarAvisoDesembolso,
 } from "./http/admin/notificaciones";
 export {
   adminGetStageDateProperties,

@@ -642,6 +642,16 @@ export const adminProbarNotificacionCallable = httpsCallable<
   { ok: boolean; mensaje: string }
 >(functions, "adminProbarNotificacion");
 
+export type ResultadoReenvioAviso =
+  | { ok: true; destinos: { destino: string; ok: boolean; mensaje: string }[] }
+  | { ok: false; mensaje: string };
+
+/** Reenvía a Slack el aviso de "listo para desembolso" de una solicitud. */
+export const adminReenviarAvisoDesembolsoCallable = httpsCallable<
+  { dealId: string },
+  ResultadoReenvioAviso
+>(functions, "adminReenviarAvisoDesembolso");
+
 /** Liga temporal (minutos) para abrir una cotización o comprobante. */
 export const getArchivoUrlCallable = httpsCallable<
   { dealId: string; tipo: "cotizacion" | "comprobante"; revision?: boolean },
