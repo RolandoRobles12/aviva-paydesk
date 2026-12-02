@@ -722,6 +722,20 @@ h3 {
   margin: 0;
 }
 
+/* Resultado del aviso de Slack reenviado desde el panel, destino por destino. */
+.aviso-resultado {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.aviso-resultado__ok {
+  color: var(--verde-musgo);
+}
+
 .page-message {
   text-align: center;
   margin-top: 4rem;

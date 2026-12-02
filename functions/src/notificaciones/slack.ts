@@ -17,6 +17,35 @@ export class SlackError extends Error {
   }
 }
 
+/** Los errores de Slack más comunes, en algo que un administrador pueda corregir. */
+const ERRORES_SLACK: Record<string, string> = {
+  not_authed: "Falta el token del bot (secreto SLACK_BOT_TOKEN).",
+  invalid_auth: "El token del bot de Slack no es válido.",
+  account_inactive: "El token del bot de Slack fue revocado.",
+  channel_not_found:
+    "No se encontró el canal. Si es privado, invita al bot al canal; si no, revisa el nombre o usa su ID.",
+  not_in_channel: "El bot no está en el canal. Invítalo con /invite.",
+  is_archived: "El canal está archivado.",
+  users_not_found: "No hay ningún usuario de Slack con ese correo.",
+  missing_scope:
+    "Al bot le faltan permisos. Necesita chat:write, chat:write.public, im:write y users:read.email.",
+  ratelimited: "Slack pidió esperar (demasiados mensajes). Intenta de nuevo en un minuto.",
+};
+
+/** Explica cualquier error al publicar en Slack, para mostrarlo en el panel. */
+export function explicarErrorSlack(err: unknown): string {
+  if (err instanceof SlackError) {
+    return ERRORES_SLACK[err.codigo] ?? `Slack respondió: ${err.codigo}`;
+  }
+  if (err instanceof Error && err.message.includes("SLACK_BOT_TOKEN")) {
+    return ERRORES_SLACK.not_authed;
+  }
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return "Slack no respondió a tiempo.";
+  }
+  return "No se pudo enviar el mensaje a Slack.";
+}
+
 async function llamar<T>(metodo: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(`https://slack.com/api/${metodo}`, {
     method: "POST",

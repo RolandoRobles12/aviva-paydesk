@@ -11,6 +11,7 @@ import { Paginacion, POR_PAGINA } from "../../components/Paginacion";
 import { Modal } from "../../components/Modal";
 import { CotizacionUploadForm } from "../../components/CotizacionUploadForm";
 import { ComprobanteUploadForm } from "../../components/ComprobanteUploadForm";
+import { AvisoDesembolsoForm } from "../../components/admin/AvisoDesembolsoForm";
 import { ordenarDeals, type SortKey, type SortState } from "../../lib/dealSort";
 
 type LoadState =
@@ -28,6 +29,7 @@ type LoadState =
 type ActiveModal =
   | { type: "cotizacion"; dealId: string }
   | { type: "comprobante"; dealId: string }
+  | { type: "avisoDesembolso"; dealId: string }
   | null;
 
 /**
@@ -35,7 +37,8 @@ type ActiveModal =
  * the cotización/comprobante files: an admin can view them and, if a
  * store uploaded the wrong one, replace it on their behalf (adminUpload*
  * — a separate endpoint from the store's own, gated on the `admin` claim
- * instead of a concesionarioIds match).
+ * instead of a concesionarioIds match). With a verified comprobante, the
+ * admin can also resend the "listo para desembolso" Slack notice.
  */
 export function ConcesionarioPreviewPage() {
   const { concesionarioId } = useParams<{ concesionarioId: string }>();
@@ -142,6 +145,7 @@ export function ConcesionarioPreviewPage() {
         permitirCorregir
         onUploadCotizacion={(dealId) => setActiveModal({ type: "cotizacion", dealId })}
         onUploadComprobante={(dealId) => setActiveModal({ type: "comprobante", dealId })}
+        onAvisoDesembolso={(dealId) => setActiveModal({ type: "avisoDesembolso", dealId })}
       />
       <Paginacion total={deals.length} pagina={pagina} onPagina={setPagina} />
 
@@ -182,6 +186,16 @@ export function ConcesionarioPreviewPage() {
           />
         </Modal>
       )}
+
+      {activeModal?.type === "avisoDesembolso" &&
+        (() => {
+          const deal = deals.find((x) => x.dealId === activeModal.dealId);
+          return deal ? (
+            <Modal onClose={() => setActiveModal(null)}>
+              <AvisoDesembolsoForm deal={deal} onClose={() => setActiveModal(null)} />
+            </Modal>
+          ) : null;
+        })()}
     </section>
   );
 }
