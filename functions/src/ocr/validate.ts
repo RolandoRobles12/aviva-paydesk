@@ -26,7 +26,7 @@ export interface ResultadoRegla {
   id: string;
   ok: boolean;
   severidad: Severidad;
-  /** Frase en español, lista para mostrarle a la tienda. */
+  /** Frase en español para el equipo de Aviva (Slack, Revisión). La tienda nunca la ve. */
   detalle: string;
 }
 
@@ -58,15 +58,212 @@ export function normalizar(texto: string): string {
     .trim();
 }
 
-/** Al menos la mitad de las palabras del nombre del deal aparecen en el que leyó Claude. */
-export function nombreCoincide(leido: string, cliente: string): boolean {
-  const tokens = normalizar(cliente).split(" ").filter((t) => t.length >= 3);
-  if (tokens.length === 0) return true;
-  const t = ` ${normalizar(leido)} `;
-  return tokens.filter((tok) => t.includes(` ${tok} `)).length / tokens.length >= 0.5;
+/**
+ * Los nombres que ponen los puntos de venta cuando no capturan al cliente.
+ * No son "otra persona": equivalen a un documento sin nombre.
+ */
+const NOMBRES_GENERICOS = new Set([
+  "publico general",
+  "publico gral",
+  "publico",
+  "venta publico",
+  "mostrador",
+  "venta mostrador",
+  "cliente",
+  "cliente general",
+  "cliente gral",
+  "cliente mostrador",
+  "cliente contado",
+  "clientes varios",
+  "contado",
+  "varios",
+]);
+
+/** "Público en Gral.", "Venta de mostrador": sin las palabras de enlace. */
+export function esNombreGenerico(nombre: string): boolean {
+  const clave = normalizar(nombre)
+    .split(" ")
+    .filter((t) => !["en", "de", "del", "al", "la", "el"].includes(t))
+    .join(" ");
+  return NOMBRES_GENERICOS.has(clave);
 }
 
-const igualMonto = (a: number, b: number) => Math.abs(a - b) < 0.011;
+/** Abreviaturas comunes de nombres y apellidos en notas escritas a mano. */
+const ABREVIATURAS: Record<string, string> = {
+  ma: "maria",
+  fco: "francisco",
+  gpe: "guadalupe",
+  jse: "jose",
+  mtz: "martinez",
+  mtnez: "martinez",
+  mtez: "martinez",
+  martz: "martinez",
+  hdz: "hernandez",
+  hdez: "hernandez",
+  hdes: "hernandez",
+  hndz: "hernandez",
+  glez: "gonzalez",
+  gzlez: "gonzalez",
+  gzz: "gonzalez",
+  rdz: "rodriguez",
+  rguez: "rodriguez",
+  rdgz: "rodriguez",
+  fdez: "fernandez",
+  fdz: "fernandez",
+  gtz: "gutierrez",
+  gtrrez: "gutierrez",
+  rmz: "ramirez",
+  rmrz: "ramirez",
+  schz: "sanchez",
+  sanchz: "sanchez",
+  dgz: "dominguez",
+  dguez: "dominguez",
+  jmz: "jimenez",
+  jmnz: "jimenez",
+  lpz: "lopez",
+  prz: "perez",
+};
+
+/** Partículas que no distinguen a nadie ("de la Cruz", "Vda. de"). */
+const PARTICULAS = new Set(["de", "del", "la", "las", "los", "y", "vda", "viuda"]);
+
+function palabrasDeNombre(nombre: string): string[] {
+  return normalizar(nombre)
+    .split(" ")
+    .filter((t) => t.length >= 2 && !PARTICULAS.has(t))
+    .map((t) => ABREVIATURAS[t] ?? t);
+}
+
+/** Distancia de edición, solo para palabras cortas como nombres. */
+function distancia(a: string, b: string): number {
+  const fila = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = fila[0];
+    fila[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const arriba = fila[j];
+      fila[j] = Math.min(fila[j] + 1, fila[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diagonal = arriba;
+    }
+  }
+  return fila[b.length];
+}
+
+/**
+ * Dos palabras de nombre son la misma: iguales, una con una o dos letras
+ * de más al final (Marco/Marcos, Lopez/Lopes), o con una letra cambiada en
+ * palabras de 5 letras o más (un error de dedo o de lectura).
+ */
+function mismaPalabra(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [corta, larga] = a.length <= b.length ? [a, b] : [b, a];
+  if (corta.length >= 4 && larga.startsWith(corta) && larga.length - corta.length <= 2) return true;
+  return corta.length >= 5 && distancia(a, b) <= 1;
+}
+
+/**
+ * El nombre que leyó Claude es el del cliente del deal.
+ *
+ * Los documentos casi nunca traen el nombre completo: es común el primer
+ * nombre con un apellido ("MARCO LOPEZ" para Marcos López Apolonio),
+ * abreviaturas ("Mtnez Hdez") o un error de dedo. Por eso basta con que
+ * coincidan dos palabras (o todas, si el deal trae solo una), y que la
+ * mayor parte de lo escrito sea del cliente: dos personas que comparten
+ * nombre y un apellido no deberían colarse con un tercer nombre distinto.
+ */
+export function nombreCoincide(leido: string, cliente: string): boolean {
+  const delCliente = palabrasDeNombre(cliente);
+  if (delCliente.length === 0) return true;
+  const libres = palabrasDeNombre(leido);
+  const total = libres.length;
+  if (total === 0) return false;
+  let coinciden = 0;
+  for (const palabra of delCliente) {
+    const i = libres.findIndex((l) => mismaPalabra(l, palabra));
+    if (i >= 0) {
+      coinciden += 1;
+      libres.splice(i, 1);
+    }
+  }
+  return coinciden >= Math.min(2, delCliente.length) && coinciden / total >= 0.5;
+}
+
+/**
+ * Los montos se comparan al peso: las tiendas suelen capturar el total
+ * redondeado (15,301 por 15,301.81), y un error de lectura de centavos no
+ * vale una revisión.
+ */
+const igualMonto = (a: number, b: number) => Math.abs(a - b) < 1;
+
+const PESOS = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+
+const DIA_MS = 86_400_000;
+
+function diasEntre(a: string, b: string): number | null {
+  const ta = Date.parse(`${a.slice(0, 10)}T12:00:00Z`);
+  const tb = Date.parse(`${b.slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(ta) || Number.isNaN(tb) ? null : Math.round((ta - tb) / DIA_MS);
+}
+
+function fechaLegible(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+/**
+ * La fecha de entrega que capturó la tienda contra lo que muestra el
+ * comprobante. Casi ninguna nota trae impresa la fecha de entrega: trae la
+ * de la venta o el pedido, y la entrega va a mano junto a la firma (o no
+ * va). Por eso:
+ *
+ * 1. Si el documento dice cuándo se entregó (`fechaEntrega`), tiene que
+ *    coincidir, con un día de margen por la lectura de lo escrito a mano.
+ * 2. Si no, basta con que alguna fecha del documento coincida, o con que
+ *    la capturada sea posterior a la del documento (la entrega viene
+ *    después de la venta) y no esté en el futuro.
+ * 3. Lo que no cuadra: una entrega anterior a la venta, en el futuro, o un
+ *    documento sin ninguna fecha.
+ */
+export function revisarFechaEntrega(
+  a: Pick<AnalisisDocumento, "fechas" | "fechaEntrega">,
+  declarada: string,
+  hoy: string,
+): { ok: true; detalle: string } | { ok: false; detalle: string } {
+  const cerca = (f: string) => {
+    const d = diasEntre(f, declarada);
+    return d !== null && Math.abs(d) <= 1;
+  };
+  if (a.fechaEntrega) {
+    return cerca(a.fechaEntrega)
+      ? { ok: true, detalle: "La fecha de entrega coincide con la del documento." }
+      : {
+          ok: false,
+          detalle: `El documento indica que se entregó el ${fechaLegible(a.fechaEntrega)}, pero se capturó el ${fechaLegible(declarada)}.`,
+        };
+  }
+  const futuro = diasEntre(declarada, hoy);
+  if (futuro !== null && futuro > 1) {
+    return { ok: false, detalle: `La fecha de entrega capturada (${fechaLegible(declarada)}) está en el futuro.` };
+  }
+  if (a.fechas.some(cerca)) {
+    return { ok: true, detalle: "La fecha de entrega aparece en el documento." };
+  }
+  const validas = a.fechas.filter((f) => diasEntre(f, hoy) !== null).sort();
+  if (validas.length === 0) {
+    return { ok: false, detalle: "El documento no muestra ninguna fecha para confirmar la entrega." };
+  }
+  const primera = validas[0];
+  const despues = diasEntre(declarada, primera);
+  return despues !== null && despues >= 0
+    ? {
+        ok: true,
+        detalle: `El documento no trae la fecha de entrega; la capturada es posterior a la del documento (${fechaLegible(primera)}).`,
+      }
+    : {
+        ok: false,
+        detalle: `La fecha de entrega capturada (${fechaLegible(declarada)}) es anterior a la fecha del documento (${fechaLegible(primera)}).`,
+      };
+}
 
 export interface ContextoValidacion {
   tipo: DocumentoTipo;
@@ -79,6 +276,8 @@ export interface ContextoValidacion {
   fechaDeclarada?: string | null;
   /** El mismo archivo ya se había subido a otra solicitud. */
   duplicadoEn?: string | null;
+  /** Hoy (YYYY-MM-DD), para no aceptar una entrega en el futuro. Por defecto, la fecha actual. */
+  hoy?: string;
 }
 
 export function validarAnalisis(ctx: ContextoValidacion): {
@@ -128,13 +327,17 @@ export function validarAnalisis(ctx: ContextoValidacion): {
       const m = ctx.montoDeclarado;
       const hay =
         (a.montoTotal != null && igualMonto(a.montoTotal, m)) ||
+        (a.montoEnLetra != null && igualMonto(a.montoEnLetra, m)) ||
         a.montos.some((n) => igualMonto(n, m));
+      const leido = a.montoTotal ?? a.montoEnLetra;
       add(
         "monto",
         hay,
         "revision",
         "El monto capturado aparece en el documento.",
-        "El monto total capturado no coincide con el del documento. Revisa que sea el total de la cotización.",
+        leido != null
+          ? `El monto total capturado (${PESOS.format(m)}) no coincide con el del documento (${PESOS.format(leido)}).`
+          : `No se encontró en el documento el monto total capturado (${PESOS.format(m)}).`,
       );
     }
 
@@ -147,13 +350,12 @@ export function validarAnalisis(ctx: ContextoValidacion): {
         "No se ve la firma del cliente en el comprobante.",
       );
       if (ctx.fechaDeclarada) {
-        add(
-          "fecha",
-          a.fechas.includes(ctx.fechaDeclarada),
-          "revision",
-          "La fecha de entrega aparece en el documento.",
-          "La fecha de entrega capturada no aparece en el documento.",
+        const f = revisarFechaEntrega(
+          a,
+          ctx.fechaDeclarada,
+          ctx.hoy ?? new Date().toISOString().slice(0, 10),
         );
+        reglas.push({ id: "fecha", ok: f.ok, severidad: "revision", detalle: f.detalle });
       }
     }
 
@@ -163,18 +365,40 @@ export function validarAnalisis(ctx: ContextoValidacion): {
       // ahí no prueba gran cosa. Lo que sí se revisa es que no traiga el de
       // otra persona. El comprobante sí debe traerlo: es lo que firma el
       // cliente al recibir.
-      const sinNombre = a.nombreCliente == null || !a.nombreCliente.trim();
-      if (tipo === "cotizacion" && sinNombre) {
-        add("cliente", true, "revision", "La cotización no trae nombre de cliente.", "");
-      } else {
+      //
+      // "Público en general", "Mostrador" y parecidos cuentan como sin
+      // nombre: no son otra persona. En el comprobante también vale el
+      // nombre de quien recibió, si lo escribió junto a su firma.
+      const util = (n: string | null | undefined) => (n && n.trim() && !esNombreGenerico(n) ? n : null);
+      const nombre = util(a.nombreCliente);
+      const recibe = tipo === "comprobante" ? util(a.nombreRecibe) : null;
+      const generico = a.nombreCliente && esNombreGenerico(a.nombreCliente) ? a.nombreCliente : null;
+      if (tipo === "cotizacion" && !nombre) {
         add(
           "cliente",
-          !sinNombre && nombreCoincide(a.nombreCliente!, ctx.cliente),
+          true,
+          "revision",
+          generico
+            ? `La cotización no trae nombre de cliente (dice “${generico}”).`
+            : "La cotización no trae nombre de cliente.",
+          "",
+        );
+      } else {
+        const coincide =
+          (nombre != null && nombreCoincide(nombre, ctx.cliente)) ||
+          (recibe != null && nombreCoincide(recibe, ctx.cliente));
+        add(
+          "cliente",
+          coincide,
           "revision",
           "El nombre del cliente aparece en el documento.",
-          sinNombre
-            ? "El nombre del cliente no aparece en el documento."
-            : `El documento es a nombre de otra persona (${a.nombreCliente}).`,
+          nombre
+            ? `El documento es a nombre de otra persona (${nombre}).`
+            : generico
+              ? `El comprobante no trae el nombre del cliente (dice “${generico}”)${recibe ? ` y lo recibió ${recibe}` : ""}.`
+              : recibe
+                ? `El comprobante no trae el nombre del cliente y lo recibió otra persona (${recibe}).`
+                : "El nombre del cliente no aparece en el documento.",
         );
       }
     }
