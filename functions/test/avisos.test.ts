@@ -102,7 +102,7 @@ describe("aviso de listo para desembolso", () => {
 
   it("sin liga a HubSpot sale igual, sin botón y con el ID del deal", () => {
     const m = construirMensaje(
-      { evento: "comprobante_listo_desembolso", dealId: "9", fechaEntrega: null, verificadoPor: { como: "admin" } },
+      { evento: "comprobante_listo_desembolso", dealId: "9", fechaEntrega: null, verificadoPor: { como: "automatica" } },
       ctxDeal,
       "u",
       null,

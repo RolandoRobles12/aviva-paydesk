@@ -17,7 +17,6 @@ export type VerificadoPor =
   | { como: "automatica" }
   | { como: "sin_verificacion" }
   | { como: "revision"; por: string }
-  | { como: "admin" }
   /** Aviso reenviado a mano desde el panel: el comprobante ya estaba verificado. */
   | { como: "reenvio"; por: string };
 
@@ -94,8 +93,6 @@ function textoVerificacion(v: VerificadoPor): string {
       return "Sin verificar: la verificación automática está apagada";
     case "revision":
       return `Aprobado en revisión por ${esc(v.por)}`;
-    case "admin":
-      return "Lo subió un administrador desde el panel";
     case "reenvio":
       return `Ya verificado en Paydesk · aviso reenviado por ${esc(v.por)}`;
   }

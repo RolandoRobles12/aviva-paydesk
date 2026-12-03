@@ -76,7 +76,6 @@ export {
 } from "./http/admin/admins";
 export { adminListSolicitudes, adminVerificacionesSolicitudes } from "./http/admin/solicitudes";
 export { adminUploadCotizacion } from "./http/admin/uploadCotizacion";
-export { adminUploadComprobante } from "./http/admin/uploadComprobante";
 export { adminSyncConstrurama } from "./http/admin/syncConstrurama";
 export { adminGetRollout, adminSetRollout } from "./http/admin/rollout";
 export {

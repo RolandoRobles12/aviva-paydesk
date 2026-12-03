@@ -178,9 +178,11 @@ export function uploadComprobante(params: {
 }
 
 /**
- * Admin counterparts — same request shape, different endpoint (checked
- * against the `admin` claim instead of the store's own concesionarioIds
- * on the backend). Lets an admin replace a store's file on its behalf.
+ * Admin counterpart for the cotización only — same request shape,
+ * different endpoint (checked against the `admin` claim instead of the
+ * store's own concesionarioIds). Lets an admin replace a store's
+ * cotización on its behalf. There is no admin comprobante: the delivery
+ * receipt backs the disbursement, so only store staff upload it.
  */
 export function adminUploadCotizacion(params: {
   dealId: string;
@@ -190,14 +192,4 @@ export function adminUploadCotizacion(params: {
   montoTotalCompra: string;
 }) {
   return postMultipart("adminUploadCotizacion", cotizacionFormData(params));
-}
-
-export function adminUploadComprobante(params: {
-  dealId: string;
-  /** El documento, en uno o varios archivos (el servidor los une en un PDF). */
-  files: File[];
-  fechaEntrega: string;
-  firmaClienteConfirmada: boolean;
-}) {
-  return postMultipart("adminUploadComprobante", comprobanteFormData(params));
 }

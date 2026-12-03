@@ -6,7 +6,7 @@ import {
   type OrigenDisposicion,
   type TiendaSolicitudes,
 } from "../../lib/firebase";
-import { adminUploadCotizacion, adminUploadComprobante } from "../../lib/uploads";
+import { adminUploadCotizacion } from "../../lib/uploads";
 import type { PayDeskDeal, VerificacionDocumento } from "../../types/deal";
 import type { FieldLabels } from "../../types/admin";
 import { setEtapas, type RolloutMap } from "../../lib/dealScope";
@@ -28,7 +28,6 @@ import { DealsTable } from "../../components/DealsTable";
 import { Paginacion, POR_PAGINA } from "../../components/Paginacion";
 import { Modal } from "../../components/Modal";
 import { CotizacionUploadForm } from "../../components/CotizacionUploadForm";
-import { ComprobanteUploadForm } from "../../components/ComprobanteUploadForm";
 import { AvisoDesembolsoForm } from "../../components/admin/AvisoDesembolsoForm";
 
 interface Datos {
@@ -39,7 +38,7 @@ interface Datos {
 }
 
 type ActiveModal =
-  | { type: "cotizacion" | "comprobante" | "avisoDesembolso"; dealId: string }
+  | { type: "cotizacion" | "avisoDesembolso"; dealId: string }
   | null;
 
 type Verificaciones = Record<
@@ -65,8 +64,9 @@ function esPeriodo(v: string | null): v is FiltroPeriodo {
  * lib/seguimiento.ts): al elegir uno, la lista sale de la que más lleva
  * esperando a la más reciente. Filtrada a una tienda, esta misma pantalla
  * es la vista de esa tienda (la liga "Ver solicitudes" de Tiendas llega
- * aquí), con lo mismo que puede hacer el admin ahí: abrir y corregir
- * documentos y reenviar el aviso de desembolso.
+ * aquí), con lo mismo que puede hacer el admin ahí: abrir documentos,
+ * corregir una cotización y reenviar el aviso de desembolso. El
+ * comprobante de entrega no: solo lo sube personal de la tienda.
  *
  * Los filtros viven en la URL, para que una liga (desde el Inicio, o
  * compartida con alguien del equipo) abra la lista exacta.
@@ -400,7 +400,6 @@ export function SolicitudesAdminPage() {
               sort={sort}
               onSort={handleSort}
               onUploadCotizacion={(dealId) => setActiveModal({ type: "cotizacion", dealId })}
-              onUploadComprobante={(dealId) => setActiveModal({ type: "comprobante", dealId })}
               onAvisoDesembolso={(dealId) => setActiveModal({ type: "avisoDesembolso", dealId })}
               notaCliente={(deal) => <NotaCliente deal={deal} rolloutPorTienda={rolloutPorTienda} />}
             />
@@ -416,19 +415,6 @@ export function SolicitudesAdminPage() {
             labels={datos.labels}
             reemplazo={Boolean(dealDelModal?.cotizacionPath || dealDelModal?.cotizacionUrl)}
             onUpload={adminUploadCotizacion}
-            onUploaded={() => trasSubir(activeModal.dealId)}
-            onCancel={() => setActiveModal(null)}
-          />
-        </Modal>
-      )}
-
-      {activeModal?.type === "comprobante" && (
-        <Modal onClose={() => setActiveModal(null)}>
-          <ComprobanteUploadForm
-            dealId={activeModal.dealId}
-            labels={datos.labels}
-            reemplazo={Boolean(dealDelModal?.comprobantePath || dealDelModal?.comprobanteUrl)}
-            onUpload={adminUploadComprobante}
             onUploaded={() => trasSubir(activeModal.dealId)}
             onCancel={() => setActiveModal(null)}
           />
