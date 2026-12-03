@@ -77,6 +77,10 @@ export interface PayDeskDeal {
   disposicionCreditoFecha: string | null;
   /** Cuándo la tienda validó el código del cliente en caja (el vale es de un solo uso). */
   disposicionPaydeskFecha?: string | null;
+  /** Cuándo entró a la etapa de disposición en HubSpot, aunque el origen configurado sea Paydesk. */
+  disposicionHubspotFecha?: string | null;
+  /** Etapa actual del deal en HubSpot (su id interno). Solo la usa el panel de Aviva. */
+  dealstage?: string | null;
 
   comprobanteEntregaEstatus: UploadStatus;
   comprobanteUrl: string | null;

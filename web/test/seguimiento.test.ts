@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   diasDesde,
+  esperandoDesde,
   ordenarPorEspera,
   pendienteDe,
   resumenPendientes,
@@ -48,6 +49,36 @@ describe("pendientes de seguimiento", () => {
         rollout,
       ),
     ).toBe("desembolso");
+  });
+
+  it("la etapa de HubSpot que espera el comprobante cuenta aunque no se haya validado el código", () => {
+    const enEtapa = {
+      ...conCotizacion,
+      creditoLiberadoFecha: "2026-05-05",
+      disposicionHubspotFecha: "2026-05-07",
+      dealstage: "1341580184",
+    };
+    expect(pendienteDe(deal(enEtapa), rollout)).toBe("comprobante");
+    expect(esperandoDesde(deal(enEtapa), "comprobante")).toBe("2026-05-07");
+    // También si es anterior al arranque de su tienda.
+    expect(pendienteDe(deal({ ...enEtapa, fechaSolicitud: "2025-12-01T00:00:00Z" }), rollout)).toBe(
+      "comprobante",
+    );
+    // Con el comprobante en revisión espera a Aviva; ya verificado, al desembolso.
+    expect(
+      pendienteDe(
+        deal({
+          ...enEtapa,
+          comprobanteRevision: { estado: "pendiente", fileName: "a", capturado: {}, subidoEn: "x" },
+        }),
+        rollout,
+      ),
+    ).toBeNull();
+    expect(pendienteDe(deal({ ...enEtapa, comprobanteEntregaEstatus: "completado" }), rollout)).toBe(
+      "desembolso",
+    );
+    // Otra etapa, sin código validado: sigue esperando el código.
+    expect(pendienteDe(deal({ ...enEtapa, dealstage: "999" }), rollout)).toBe("codigo");
   });
 
   it("sin pendiente: desembolsada, cancelada, o esperando a Aviva", () => {
