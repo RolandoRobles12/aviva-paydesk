@@ -349,14 +349,14 @@ export async function limpiarVencidos(config: Pick<UsoConfig, "diasInteracciones
  */
 export async function actividadDesde(
   desde: Date,
-): Promise<Array<{ uid: string; perfil: Perfil; en: string }>> {
+): Promise<Array<{ uid: string; perfil: Perfil; en: string; tiendas: string[] }>> {
   const snap = await getFirestore()
     .collection(COL_INTERACCIONES)
     .where("desde", ">=", Timestamp.fromDate(desde))
-    .select("uid", "perfil", "desde")
+    .select("uid", "perfil", "desde", "tiendas")
     .get();
   return snap.docs.map((d) => {
-    const l = d.data() as Pick<LoteDoc, "uid" | "perfil" | "desde">;
-    return { uid: l.uid, perfil: l.perfil, en: l.desde.toDate().toISOString() };
+    const l = d.data() as Pick<LoteDoc, "uid" | "perfil" | "desde" | "tiendas">;
+    return { uid: l.uid, perfil: l.perfil, en: l.desde.toDate().toISOString(), tiendas: l.tiendas ?? [] };
   });
 }

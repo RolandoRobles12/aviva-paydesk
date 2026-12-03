@@ -56,6 +56,8 @@ export const adminListSolicitudes = onCall(
         nombre: c.nombre,
         numero: c.numero,
         usuarios: c.usuarios ?? [],
+        // Sus solicitudes vienen, pero no cuentan en los pendientes (ver concesionario/prueba.ts).
+        prueba: c.prueba === true,
         // Lo que separa lo que se le pide a la tienda de lo histórico.
         rolloutDesde: resolveRolloutForStore(rollout, c.rolloutDesde),
       })),

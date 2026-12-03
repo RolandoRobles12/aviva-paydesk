@@ -7,6 +7,7 @@ import { getRolloutFresh, resolveRolloutForStore } from "../../firestore/rollout
 import { intentosDesde, listarVales } from "../../firestore/valesRepository";
 import { actividadDesde, getUsoConfig } from "../../firestore/usoRepository";
 import { calcularMetricasNegocio, type DealNegocio } from "../../metricas/negocio";
+import { actividadDePrueba, esDePrueba, tiendasDePrueba } from "../../concesionario/prueba";
 
 const PERIODOS = [7, 15, 30, 90, 180, 365];
 const DIA_MS = 86_400_000;
@@ -28,7 +29,7 @@ export const adminMetricasNegocio = onCall<{ dias?: number }>(
     // Desde el inicio del periodo anterior: con eso se calculan los dos.
     const desde = new Date(ahora.getTime() - 2 * dias * DIA_MS);
 
-    const [dealsSnap, vales, concesionarios, rollout, eventos, intentos, personas, usoConfig] = await Promise.all([
+    const [dealsSnap, vales, concesionarios, rollout, eventos, intentos, personas, usoConfig, prueba] = await Promise.all([
       dealsCollection()
         .select(
           "dealId",
@@ -50,16 +51,21 @@ export const adminMetricasNegocio = onCall<{ dias?: number }>(
       intentosDesde(desde),
       actividadDesde(desde),
       getUsoConfig(),
+      tiendasDePrueba(),
     ]);
+    // Las tiendas de prueba no cuentan en nada de lo que mide el negocio.
+    const real = (concesionarioId: string | null | undefined) => !esDePrueba(prueba, concesionarioId);
 
-    const deals = dealsSnap.docs.map((d) => ({ ...(d.data() as DealNegocio), dealId: d.id }));
+    const deals = dealsSnap.docs
+      .map((d) => ({ ...(d.data() as DealNegocio), dealId: d.id }))
+      .filter((d) => real(d.concesionarioId));
 
     return calcularMetricasNegocio({
       dias,
       ahora,
       diasRetencionUso: usoConfig.diasInteracciones,
       deals,
-      vales: vales.map((v) => ({
+      vales: vales.filter((v) => real(v.concesionarioId)).map((v) => ({
         codigo: v.codigo,
         dealId: v.dealId,
         concesionarioId: v.concesionarioId,
@@ -73,17 +79,19 @@ export const adminMetricasNegocio = onCall<{ dias?: number }>(
         lecturasTotal: v.lecturasTotal ?? 0,
         reemplazaA: v.reemplazaA ?? null,
       })),
-      tiendas: concesionarios.map((c) => ({
+      tiendas: concesionarios.filter((c) => real(c.concesionarioId)).map((c) => ({
         concesionarioId: c.concesionarioId,
         nombre: c.nombre,
         rolloutDesde: resolveRolloutForStore(rollout, c.rolloutDesde),
         habilitada: (c.usuarios ?? []).length > 0,
       })),
       eventos: eventos
-        .filter((e) => e.en)
+        .filter((e) => e.en && real(e.concesionarioId))
         .map((e) => ({ concesionarioId: e.concesionarioId, resultado: e.resultado, en: e.en.toDate().toISOString() })),
-      intentos,
-      personas,
+      intentos: intentos.filter((i) => real(i.concesionarioId)),
+      personas: personas
+        .filter((p) => !actividadDePrueba(prueba, p.tiendas))
+        .map(({ uid, perfil, en }) => ({ uid, perfil, en })),
     });
   },
 );

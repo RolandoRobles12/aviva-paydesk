@@ -48,6 +48,8 @@ export interface ContextoDeal {
   montoAprobado?: number | null;
   montoCompra?: number | null;
   desembolsoFecha?: string | null;
+  /** La solicitud es de una tienda de prueba (concesionario/prueba.ts). */
+  prueba?: boolean;
 }
 
 const DOCUMENTO: Record<TipoDocumento, string> = {
@@ -69,6 +71,7 @@ async function contexto(dealId: string): Promise<ContextoDeal> {
     montoAprobado: deal?.montoAprobado ?? null,
     montoCompra: deal?.cotizacionMontoTotalCompra ?? null,
     desembolsoFecha: deal?.desembolsoFecha ?? null,
+    prueba: tienda?.prueba === true,
   };
 }
 
@@ -171,6 +174,26 @@ export function construirMensaje(
   ctx: ContextoDeal | null,
   urlRevision: string,
   urlHubspot: string | null = null,
+): { texto: string; blocks: unknown[] } {
+  const mensaje = construirMensajeBase(aviso, ctx, urlRevision, urlHubspot);
+  if (!ctx?.prueba) return mensaje;
+  // Una tienda de prueba avisa igual (para poder probar los avisos), pero
+  // que nadie lo confunda con una solicitud real, sobre todo al desembolsar.
+  const nota =
+    aviso.evento === "comprobante_listo_desembolso"
+      ? ":test_tube: *TIENDA DE PRUEBA* · No desembolsar: es una solicitud de prueba."
+      : ":test_tube: *TIENDA DE PRUEBA* · No es una solicitud real.";
+  return {
+    texto: `[PRUEBA] ${mensaje.texto}`,
+    blocks: [{ type: "context", elements: [{ type: "mrkdwn", text: nota }] }, ...mensaje.blocks],
+  };
+}
+
+function construirMensajeBase(
+  aviso: Aviso,
+  ctx: ContextoDeal | null,
+  urlRevision: string,
+  urlHubspot: string | null,
 ): { texto: string; blocks: unknown[] } {
   if (aviso.evento === "comprobante_listo_desembolso") {
     return mensajeDesembolso(aviso, ctx, urlHubspot);

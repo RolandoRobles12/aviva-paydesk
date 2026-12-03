@@ -133,7 +133,13 @@ export function SolicitudesAdminPage() {
     [datos],
   );
 
-  // Todo menos el pendiente: es sobre lo que cuentan los chips.
+  const tiendasPrueba = useMemo(
+    () => new Set((datos?.tiendas ?? []).filter((t) => t.prueba).map((t) => t.concesionarioId)),
+    [datos],
+  );
+
+  // Todo menos el pendiente: es sobre lo que cuentan los chips. Las tiendas
+  // de prueba no cuentan, salvo que se elija esa tienda para revisarla.
   const base = useMemo(() => {
     if (!datos) return [];
     const { desde: d, hasta: h } = rangoDelPeriodo({
@@ -147,6 +153,7 @@ export function SolicitudesAdminPage() {
     const q = busqueda.trim().toLowerCase().replace(/^#/, "");
     return datos.deals.filter((deal) => {
       if (tienda && deal.concesionarioId !== tienda) return false;
+      if (!tienda && deal.concesionarioId && tiendasPrueba.has(deal.concesionarioId)) return false;
       if (
         q &&
         !(deal.cliente ?? "").toLowerCase().includes(q) &&
@@ -162,7 +169,7 @@ export function SolicitudesAdminPage() {
       }
       return true;
     });
-  }, [datos, tienda, busqueda, periodo, desde, hasta, nombres]);
+  }, [datos, tienda, busqueda, periodo, desde, hasta, nombres, tiendasPrueba]);
 
   const resumen = useMemo(() => resumenPendientes(base, rolloutPorTienda), [base, rolloutPorTienda]);
 
@@ -304,6 +311,7 @@ export function SolicitudesAdminPage() {
               <option key={t.concesionarioId} value={t.concesionarioId}>
                 {t.nombre}
                 {t.numero ? ` (${t.numero})` : ""}
+                {t.prueba ? " · prueba" : ""}
               </option>
             ))}
           </select>
@@ -368,6 +376,11 @@ export function SolicitudesAdminPage() {
               {infoPendiente.ayuda}
               {pendiente && resumen[pendiente].masAntigua !== null &&
                 ` La que más lleva esperando: ${textoDias(resumen[pendiente].masAntigua!)}.`}{" "}
+            </>
+          )}
+          {tiendaElegida?.prueba && (
+            <>
+              <strong>Tienda de prueba:</strong> sus solicitudes no cuentan en los pendientes ni en Inicio.{" "}
             </>
           )}
           {tiendaElegida && (

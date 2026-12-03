@@ -104,11 +104,20 @@ export function InicioPage() {
     adminListSolicitudesCallable()
       .then(({ data }) => {
         const rollout = Object.fromEntries(data.tiendas.map((t) => [t.concesionarioId, t.rolloutDesde]));
-        setSeguimiento(resumenPendientes(data.deals, rollout));
+        // Las tiendas de prueba no cuentan en los pendientes.
+        const prueba = new Set(data.tiendas.filter((t) => t.prueba).map((t) => t.concesionarioId));
+        setSeguimiento(
+          resumenPendientes(
+            data.deals.filter((d) => !d.concesionarioId || !prueba.has(d.concesionarioId)),
+            rollout,
+          ),
+        );
       })
       .catch(() => setErrorSeguimiento(true));
     adminListConcesionariosCallable()
-      .then(({ data }) => setSinUsuarios(data.concesionarios.filter((c) => c.usuarios.length === 0).length))
+      .then(({ data }) =>
+        setSinUsuarios(data.concesionarios.filter((c) => !c.prueba && c.usuarios.length === 0).length),
+      )
       .catch(() => setSinUsuarios(null));
     if (esSuper) {
       adminEstadoSistemaCallable()

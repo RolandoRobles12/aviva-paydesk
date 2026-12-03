@@ -73,7 +73,7 @@ export async function ensureConcesionario(params: {
 export async function updateConcesionarioFields(
   concesionarioId: string,
   fields: Partial<
-    Pick<PayDeskConcesionario, "nombre" | "usuarios" | "vendedores" | "rolloutDesde">
+    Pick<PayDeskConcesionario, "nombre" | "usuarios" | "vendedores" | "rolloutDesde" | "prueba">
   >,
 ): Promise<void> {
   await concesionariosCollection()

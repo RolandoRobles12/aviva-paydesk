@@ -28,6 +28,7 @@ export const adminListConcesionarios = onCall(
         usuarios: c.usuarios ?? [],
         vendedores: c.vendedores ?? [],
         rolloutDesde: c.rolloutDesde ?? null,
+        prueba: c.prueba === true,
       })),
       // Por correo y no por tienda: el mismo correo puede estar en varias
       // tiendas y la capacitación es de la persona. Un correo que nunca

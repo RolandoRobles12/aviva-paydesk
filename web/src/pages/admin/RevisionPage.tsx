@@ -96,6 +96,7 @@ function Tarjeta({ r, onResuelta }: { r: RevisionPendiente; onResuelta: (texto: 
         <>
           {r.cliente ?? "Sin nombre"} <Badge tono="neutro">{TIPO[r.tipo]}</Badge>
           {r.revision.solicitudManual && <> <Badge tono="warn">Verificación manual</Badge></>}
+          {r.tiendaPrueba && <> <Badge tono="neutro">Tienda de prueba</Badge></>}
         </>
       }
       descripcion={`${r.tienda ?? "Sin tienda"} · subido ${haceCuanto(r.revision.subidoEn)} · solicitud ${r.dealId}`}
