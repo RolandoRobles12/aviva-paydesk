@@ -1409,6 +1409,19 @@
   background: var(--adm-rojo);
 }
 
+/* Un rato inactivo que se quitó de la línea de tiempo: una raya gris
+   debajo de la barra, para no confundirla con los momentos de arriba. */
+.uso-reproductor__marca--inactivo {
+  top: auto;
+  bottom: -14px;
+  width: 4px;
+  height: 12px;
+  margin-left: -2px;
+  border: none;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--negro-off) 35%, transparent);
+}
+
 /* --- Ventana de edición (Editar tienda) -------------------------------- */
 
 /* Más ancha que las ventanas de subir archivo: cada persona va en su fila

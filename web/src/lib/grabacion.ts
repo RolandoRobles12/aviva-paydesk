@@ -24,6 +24,12 @@ import { gzipABase64 } from "./comprimir";
  * empieza con la pantalla completa, así que si uno se pierde el resto se
  * sigue viendo. Se suben solo con internet y nunca en modo de ahorro de
  * datos; mientras tanto esperan en el equipo.
+ *
+ * Inactividad: hay tiendas con Paydesk abierto todo el día. Si nadie toca
+ * la pantalla en `INACTIVIDAD_MS`, o la pestaña queda oculta, se deja de
+ * grabar; al primer toque, tecla, scroll o movimiento se reanuda con una
+ * pantalla completa nueva, en la misma sesión. Lo inactivo no se guarda,
+ * no se sube y no ocupa la línea de tiempo del reproductor.
  */
 
 const MAX_BYTES = 900 * 1024;
@@ -31,6 +37,10 @@ const MAX_BYTES = 900 * 1024;
 const MAX_TEXTO_FRAGMENTO = 3_000_000;
 const MAX_PENDIENTES = 3_000_000;
 const VIEJO_MS = 7 * 86_400_000;
+/** Sin tocar la pantalla este tiempo, se pausa la grabación. */
+export const INACTIVIDAD_MS = 2 * 60_000;
+/** Lo que cuenta como que alguien está usando la pantalla. */
+const EVENTOS_ACTIVIDAD = ["pointerdown", "pointermove", "keydown", "wheel", "scroll", "touchstart", "input"];
 
 /** Lo que se tapa por completo. Lo demás solo pierde sus números. */
 const PRIVADO =
@@ -185,34 +195,64 @@ export function iniciarGrabacion(opciones: {
     }
   }
 
-  function alOcultar() {
-    // Al ocultarse se cierra el pedazo (con foto nueva para el siguiente),
-    // por si la pestaña ya no vuelve.
-    if (document.visibilityState === "hidden") tomarFoto?.();
+  type Rrweb = typeof import("rrweb");
+  let rrweb: Rrweb | null = null;
+  let ultimaActividad = Date.now();
+
+  /** Graba (si no estaba grabando): rrweb empieza con una pantalla completa. */
+  function arrancar() {
+    if (detenida || pararRrweb || !rrweb || document.visibilityState === "hidden") return;
+    const { record } = rrweb;
+    tomarFoto = () => record.takeFullSnapshot(true);
+    pararRrweb = record({
+      emit: emitir,
+      checkoutEveryNms: 60_000,
+      maskAllInputs: true,
+      maskTextSelector: "*",
+      maskTextFn: enmascararTexto,
+      blockSelector: "video, canvas, .escaner, [data-no-grabar]",
+      slimDOMOptions: "all",
+      recordCanvas: false,
+      collectFonts: false,
+      inlineImages: false,
+      sampling: { mousemove: 100, scroll: 150, media: 800, input: "last" },
+    });
   }
 
+  /** Deja de grabar y cierra el pedazo; `arrancar` lo retoma. */
+  function pausar() {
+    if (!pararRrweb) return;
+    pararRrweb();
+    pararRrweb = undefined;
+    tomarFoto = null;
+    cerrarFragmento();
+  }
+
+  // pointermove llega muchas veces por segundo: solo se anota la hora.
+  function alActuar() {
+    ultimaActividad = Date.now();
+    if (!pararRrweb) arrancar();
+  }
+
+  function alCambiarVisibilidad() {
+    if (document.visibilityState === "hidden") pausar();
+    else alActuar();
+  }
+
+  const revisar = window.setInterval(() => {
+    if (Date.now() - ultimaActividad > INACTIVIDAD_MS) pausar();
+  }, 15_000);
   const intervalo = window.setInterval(() => void subirPendientes(uid), 60_000);
   const alVolver = () => void subirPendientes(uid);
   window.addEventListener("online", alVolver);
-  document.addEventListener("visibilitychange", alOcultar);
+  document.addEventListener("visibilitychange", alCambiarVisibilidad);
+  for (const e of EVENTOS_ACTIVIDAD) window.addEventListener(e, alActuar, { capture: true, passive: true });
 
   void import("rrweb")
-    .then(({ record }) => {
+    .then((modulo) => {
       if (detenida) return;
-      tomarFoto = () => record.takeFullSnapshot(true);
-      pararRrweb = record({
-        emit: emitir,
-        checkoutEveryNms: 60_000,
-        maskAllInputs: true,
-        maskTextSelector: "*",
-        maskTextFn: enmascararTexto,
-        blockSelector: "video, canvas, .escaner, [data-no-grabar]",
-        slimDOMOptions: "all",
-        recordCanvas: false,
-        collectFonts: false,
-        inlineImages: false,
-        sampling: { mousemove: 100, scroll: 150, media: 800, input: "last" },
-      });
+      rrweb = modulo;
+      arrancar();
     })
     .catch(() => {});
 
@@ -220,9 +260,12 @@ export function iniciarGrabacion(opciones: {
     if (detenida) return;
     detenida = true;
     pararRrweb?.();
+    pararRrweb = undefined;
     cerrarFragmento();
     clearInterval(intervalo);
+    clearInterval(revisar);
     window.removeEventListener("online", alVolver);
-    document.removeEventListener("visibilitychange", alOcultar);
+    document.removeEventListener("visibilitychange", alCambiarVisibilidad);
+    for (const e of EVENTOS_ACTIVIDAD) window.removeEventListener(e, alActuar, { capture: true });
   };
 }
