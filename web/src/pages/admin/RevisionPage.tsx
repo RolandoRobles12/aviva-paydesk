@@ -179,10 +179,17 @@ function Tarjeta({ r, onResuelta }: { r: RevisionPendiente; onResuelta: (texto: 
               {r.tipo === "cotizacion" ? (
                 <>
                   <dt>Total</dt>
-                  <dd>{moneda(leido.montoTotal)}</dd>
+                  <dd>
+                    {moneda(leido.montoTotal ?? leido.montoEnLetra)}
+                    {leido.montoTotal == null && leido.montoEnLetra != null && " (con letra)"}
+                  </dd>
                 </>
               ) : (
                 <>
+                  <dt>Recibió</dt>
+                  <dd>{leido.nombreRecibe ?? "—"}</dd>
+                  <dt>Fecha de entrega</dt>
+                  <dd>{leido.fechaEntrega ? fechaCorta(leido.fechaEntrega) : "No la indica"}</dd>
                   <dt>Firma del cliente</dt>
                   <dd>{leido.tieneFirma === true ? "Sí" : leido.tieneFirma === false ? "No se ve" : "—"}</dd>
                   <dt>Muestra la entrega</dt>

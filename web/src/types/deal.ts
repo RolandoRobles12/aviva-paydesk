@@ -9,8 +9,14 @@ export interface VerificacionDocumento {
   datos?: {
     tipoDetectado?: string;
     nombreCliente?: string | null;
+    /** Comprobante: quien recibió, si lo escribió junto a su firma. */
+    nombreRecibe?: string | null;
     montoTotal?: number | null;
+    /** El total escrito con letra, como número. */
+    montoEnLetra?: number | null;
     fechas?: string[];
+    /** Comprobante: cuándo se entregó, si el documento lo dice. */
+    fechaEntrega?: string | null;
     tieneFirma?: boolean | null;
     /** Sello de "Entregado", firma de recibido: una nota de venta que sirve de comprobante. */
     evidenciaEntrega?: boolean | null;

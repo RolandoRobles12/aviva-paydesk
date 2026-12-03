@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nombreCoincide, normalizar, validarAnalisis } from "../src/ocr/validate";
+import { esNombreGenerico, nombreCoincide, normalizar, revisarFechaEntrega, validarAnalisis } from "../src/ocr/validate";
 import type { AnalisisDocumento } from "../src/ocr/analizar";
 
 const base: AnalisisDocumento = {
@@ -7,9 +7,12 @@ const base: AnalisisDocumento = {
   tipoDetectado: "cotizacion",
   emisor: "Construrama TEQ",
   nombreCliente: "Juan Pérez López",
+  nombreRecibe: null,
   montoTotal: 11600,
+  montoEnLetra: null,
   montos: [10000, 1600, 11600],
   fechas: ["2025-03-12"],
+  fechaEntrega: null,
   tieneFirma: null,
   evidenciaEntrega: null,
   senalesAlteracion: [],
@@ -148,7 +151,8 @@ describe("validarAnalisis", () => {
       tipo: "comprobante",
       analisis: { ...base, tipoDetectado: "nota_de_remision", tieneFirma: false },
       cliente: "Juan Perez",
-      fechaDeclarada: "2025-03-13",
+      // Una entrega anterior a la fecha del documento no cuadra.
+      fechaDeclarada: "2025-03-01",
     });
     expect(r.estado).toBe("revisar");
     expect(fallidas(r)).toEqual(["firma", "fecha"]);
@@ -165,7 +169,114 @@ describe("validarAnalisis", () => {
   });
 });
 
+describe("casos reales que caían en revisión sin motivo", () => {
+  it("una cotización a nombre de “PUBLICO EN GENERAL” cuenta como sin nombre", () => {
+    const r = validarAnalisis({
+      tipo: "cotizacion",
+      analisis: { ...base, nombreCliente: "PUBLICO EN GENERAL" },
+      cliente: "Israel Valerio Duran",
+      montoDeclarado: 11600,
+    });
+    expect(r.estado).toBe("aprobado");
+    expect(r.reglas.find((x) => x.id === "cliente")?.detalle).toContain("PUBLICO EN GENERAL");
+  });
+
+  it("“MARCO LOPEZ” es Marcos Lopez Apolonio, y el total puede venir solo con letra o redondeado", () => {
+    // Promosa (Huatulco): el total está al pie de la segunda hoja, tenue, y con letra.
+    const analisis = { ...base, nombreCliente: "MARCO LOPEZ", montoTotal: null, montos: [5.79, 3278.86], montoEnLetra: 15301.81 };
+    const r = validarAnalisis({ tipo: "cotizacion", analisis, cliente: "Marcos  Lopez Apolonio", montoDeclarado: 15301.81 });
+    expect(r.estado).toBe("aprobado");
+    const redondeado = validarAnalisis({
+      tipo: "cotizacion",
+      analisis: { ...analisis, montoTotal: 15301.81 },
+      cliente: "Marcos Lopez Apolonio",
+      montoDeclarado: 15302,
+    });
+    expect(fallidas(redondeado)).toEqual([]);
+  });
+
+  it("el motivo del monto dice las dos cifras, para quien revisa", () => {
+    const r = validarAnalisis({ tipo: "cotizacion", analisis: base, cliente: "Juan Perez", montoDeclarado: 9000 });
+    expect(r.reglas.find((x) => x.id === "monto")?.detalle).toMatch(/9,000\.00.*11,600\.00/);
+  });
+
+  it("la nota de Aracely: fecha del pedido impresa y la de entrega a mano junto a la firma", () => {
+    const nota: AnalisisDocumento = {
+      ...base,
+      tipoDetectado: "nota_de_venta",
+      nombreCliente: "ARACELY MARTINEZ HERNANDEZ",
+      nombreRecibe: "Aracely Mtnez Hdez",
+      montoTotal: 20000.01,
+      fechas: ["2026-11-04", "2026-11-09"],
+      fechaEntrega: "2026-11-09",
+      tieneFirma: true,
+      evidenciaEntrega: true,
+    };
+    const ctx = { tipo: "comprobante" as const, cliente: "Aracely  Martinez Hernandez", hoy: "2026-12-03" };
+    expect(validarAnalisis({ ...ctx, analisis: nota, fechaDeclarada: "2026-11-09" }).estado).toBe("aprobado");
+    // Si el modelo no distinguió la fecha de entrega, basta con que sea posterior a la del pedido.
+    const sinEntrega = { ...nota, fechas: ["2026-11-04"], fechaEntrega: null };
+    expect(validarAnalisis({ ...ctx, analisis: sinEntrega, fechaDeclarada: "2026-11-09" }).estado).toBe("aprobado");
+    // Pero si el documento dice otra fecha de entrega, se revisa.
+    const otra = validarAnalisis({ ...ctx, analisis: nota, fechaDeclarada: "2026-11-20" });
+    expect(fallidas(otra)).toEqual(["fecha"]);
+    expect(otra.reglas.find((x) => x.id === "fecha")?.detalle).toContain("09/11/2026");
+  });
+});
+
+describe("revisarFechaEntrega", () => {
+  const hoy = "2026-12-03";
+  it("da un día de margen por la lectura de lo escrito a mano", () => {
+    expect(revisarFechaEntrega({ fechas: [], fechaEntrega: "2026-11-09" }, "2026-11-10", hoy).ok).toBe(true);
+    expect(revisarFechaEntrega({ fechas: [], fechaEntrega: "2026-11-09" }, "2026-11-12", hoy).ok).toBe(false);
+  });
+  it("no acepta una entrega anterior a la venta, en el futuro, o sin ninguna fecha", () => {
+    expect(revisarFechaEntrega({ fechas: ["2026-11-04"], fechaEntrega: null }, "2026-11-01", hoy).ok).toBe(false);
+    expect(revisarFechaEntrega({ fechas: ["2026-11-04"], fechaEntrega: null }, "2026-12-10", hoy).ok).toBe(false);
+    expect(revisarFechaEntrega({ fechas: [], fechaEntrega: null }, "2026-11-09", hoy).ok).toBe(false);
+  });
+});
+
+describe("nombres genéricos", () => {
+  it("reconoce cómo escriben las tiendas “sin cliente”", () => {
+    for (const n of ["PUBLICO EN GENERAL", "Público en Gral.", "MOSTRADOR", "Venta de mostrador", "CLIENTES VARIOS"]) {
+      expect(esNombreGenerico(n)).toBe(true);
+    }
+    expect(esNombreGenerico("Juan Publico")).toBe(false);
+  });
+
+  it("un comprobante a “PUBLICO EN GENERAL” vale si quien recibió es el cliente", () => {
+    const comp: AnalisisDocumento = {
+      ...base,
+      tipoDetectado: "comprobante_de_entrega",
+      nombreCliente: "PUBLICO EN GENERAL",
+      nombreRecibe: "Juan Perez",
+      tieneFirma: true,
+    };
+    const ok = validarAnalisis({ tipo: "comprobante", analisis: comp, cliente: "Juan Pérez López", fechaDeclarada: "2025-03-12" });
+    expect(ok.estado).toBe("aprobado");
+    const nadie = validarAnalisis({
+      tipo: "comprobante",
+      analisis: { ...comp, nombreRecibe: null },
+      cliente: "Juan Pérez López",
+      fechaDeclarada: "2025-03-12",
+    });
+    expect(fallidas(nadie)).toEqual(["cliente"]);
+  });
+});
+
 describe("nombreCoincide", () => {
+  it("acepta el nombre corto, abreviaturas y errores de una letra", () => {
+    expect(nombreCoincide("MARCO LOPEZ", "Marcos Lopez Apolonio")).toBe(true);
+    expect(nombreCoincide("Aracely Mtnez Hdez", "Aracely Martinez Hernandez")).toBe(true);
+    expect(nombreCoincide("Ma. Guadalupe Gonzales", "María Guadalupe González Ruiz")).toBe(true);
+  });
+  it("no se conforma con una sola palabra en común", () => {
+    expect(nombreCoincide("LOPEZ", "Marcos Lopez Apolonio")).toBe(false);
+    expect(nombreCoincide("Marco Antonio Ruiz", "Marcos Lopez Apolonio")).toBe(false);
+    expect(nombreCoincide("Juan Lopez Gomez Torres", "Juan Lopez")).toBe(true);
+    expect(nombreCoincide("Juan Lopez Gomez Torres Ruiz", "Juan Lopez")).toBe(false);
+  });
   it("ignora acentos, mayúsculas y orden", () => {
     expect(nombreCoincide("LOPEZ PÉREZ, Juan", "Juan Pérez")).toBe(true);
   });
