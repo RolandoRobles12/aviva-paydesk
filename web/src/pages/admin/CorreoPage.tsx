@@ -253,6 +253,15 @@ export function CorreoPage() {
             </Card>
           )}
 
+          <Card
+            titulo="Configuración en Google Cloud"
+            descripcion="En el cliente de OAuth (APIs y servicios → Credenciales), esta dirección tiene que estar en “URIs de redireccionamiento autorizados”, exactamente así. Si Paydesk se abre desde otra dirección, agrega también la de esa."
+          >
+            <p className="adm-mono" style={{ wordBreak: "break-all" }}>
+              {redirectUri()}
+            </p>
+          </Card>
+
           <Detalles resumen="Qué correos manda Paydesk">
             <ul>
               <li>La invitación, al agregar un correo nuevo a una tienda.</li>
