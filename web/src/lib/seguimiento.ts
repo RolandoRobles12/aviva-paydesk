@@ -11,8 +11,11 @@ import { enRevision, scopeOf, type RolloutMap } from "./dealScope";
  * - `cotizacion` — la tienda no ha subido la cotización.
  * - `codigo` — el crédito ya se liberó y el cliente tiene su vale, pero la
  *   tienda no ha validado el código en caja (la venta no se ha confirmado).
- * - `comprobante` — la venta ya se confirmó y falta el comprobante de
- *   entrega.
+ * - `comprobante` — falta el comprobante de entrega y la venta ya se hizo:
+ *   la tienda validó el código, o el deal está en la etapa de HubSpot que
+ *   espera el comprobante (`ETAPAS_ESPERANDO_COMPROBANTE`). La etapa cuenta
+ *   aunque la solicitud sea anterior al arranque de su tienda: si HubSpot
+ *   dice que se espera el comprobante, se espera.
  * - `desembolso` — el comprobante ya está verificado y falta desembolsar.
  *
  * Lo que espera a Aviva por otra vía (KYC, liberar el crédito, un documento
@@ -39,7 +42,8 @@ export const PENDIENTES: Array<{
     id: "comprobante",
     label: "Esperando comprobante",
     corto: "Sin comprobante",
-    ayuda: "La venta ya se confirmó y la tienda no ha subido el comprobante de entrega.",
+    ayuda:
+      "La tienda ya validó el código o la solicitud está en la etapa de HubSpot que espera el comprobante, y todavía no hay comprobante de entrega.",
   },
   {
     id: "desembolso",
@@ -55,17 +59,28 @@ export const PENDIENTES: Array<{
   },
 ];
 
+/**
+ * Etapas de HubSpot (id interno de `dealstage`) en las que Aviva espera el
+ * comprobante de entrega, se haya validado o no el código en Paydesk.
+ */
+export const ETAPAS_ESPERANDO_COMPROBANTE = ["1341580184"];
+
 export function ventaConfirmada(deal: PayDeskDeal): string | null {
   return deal.disposicionPaydeskFecha || deal.disposicionCreditoFecha || null;
+}
+
+function enEtapaDeComprobante(deal: PayDeskDeal): boolean {
+  return Boolean(deal.dealstage && ETAPAS_ESPERANDO_COMPROBANTE.includes(deal.dealstage));
 }
 
 export function pendienteDe(deal: PayDeskDeal, rolloutPorTienda: RolloutMap): Pendiente | null {
   if (deal.cancelado || deal.desembolsoFecha) return null;
   if (deal.comprobanteEntregaEstatus === "completado") return "desembolso";
-  if (scopeOf(deal, rolloutPorTienda) !== "activa") return null;
-  if (ventaConfirmada(deal)) {
+  const activa = scopeOf(deal, rolloutPorTienda) === "activa";
+  if (enEtapaDeComprobante(deal) || (activa && ventaConfirmada(deal))) {
     return enRevision(deal.comprobanteRevision) ? null : "comprobante";
   }
+  if (!activa) return null;
   if (deal.creditoLiberadoFecha) return "codigo";
   if (deal.cotizacionEstatus === "pendiente" && !enRevision(deal.cotizacionRevision)) {
     return "cotizacion";
@@ -81,7 +96,9 @@ export function esperandoDesde(deal: PayDeskDeal, pendiente: Pendiente): string 
     case "codigo":
       return deal.creditoLiberadoFecha;
     case "comprobante":
-      return ventaConfirmada(deal);
+      // Sin fecha propia de la etapa de HubSpot, la de disposición es lo más
+      // cercano; y si tampoco hay, desde que se liberó el crédito.
+      return ventaConfirmada(deal) || deal.disposicionHubspotFecha || deal.creditoLiberadoFecha;
     case "desembolso":
       return deal.comprobanteFechaEntrega;
   }
