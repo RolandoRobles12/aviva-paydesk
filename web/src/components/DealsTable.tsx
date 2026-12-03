@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { PayDeskDeal, RevisionDocumento, VerificacionDocumento } from "../types/deal";
 import type { FieldLabels } from "../types/admin";
 import { ArchivoLink } from "./ArchivoLink";
-import { completados, enRevision, getEtapas, scopeOf, type RolloutMap } from "../lib/dealScope";
+import { completados, enRevision, getEtapas, scopeOf, ventaHecha, type RolloutMap } from "../lib/dealScope";
 import type { SortKey, SortState } from "../lib/dealSort";
 import type { OrigenDisposicion } from "../lib/firebase";
 
@@ -22,9 +22,10 @@ const DEFAULT_LABELS: FieldLabels = {
 /** Short form for inside a cell — the full date is on the row's title attribute. */
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
+  // "21 nov 2026": cabe en una línea, también en la tarjeta del celular.
   return new Date(iso).toLocaleDateString("es-MX", {
     day: "numeric",
-    month: "long",
+    month: "short",
     year: "numeric",
   });
 }
@@ -190,6 +191,7 @@ function UploadCell({
   onUpload,
   ctaLabel,
   historica,
+  antesDeEntregar = false,
   revision,
   permitirCorregir = false,
 }: {
@@ -200,6 +202,12 @@ function UploadCell({
   onUpload?: () => void;
   ctaLabel: string;
   historica: boolean;
+  /**
+   * Comprobante de un cliente que todavía no compra: no se le pide aún
+   * (ver documentoQueFalta), así que no se ofrece como la acción de la fila.
+   * Subirlo antes sigue permitido, como enlace discreto.
+   */
+  antesDeEntregar?: boolean;
   /** Documento que espera a un administrador o que uno rechazó (también sobre un paso ya completado, si la tienda lo reemplazó). */
   revision?: RevisionDocumento | null;
   /** Vista del admin: se puede reemplazar un documento ya verificado. */
@@ -275,6 +283,18 @@ function UploadCell({
         {rechazo}
         <button type="button" className="upload-button" onClick={onUpload}>
           <span aria-hidden>↑</span> Subir otro
+        </button>
+      </div>
+    );
+  }
+  if (antesDeEntregar) {
+    return (
+      <div className="cell-upload-done">
+        <span className="cell-pending" title="El comprobante se sube cuando el cliente ya recibió su material.">
+          Se sube al entregar
+        </span>
+        <button type="button" className="link-button link-button--muted" onClick={onUpload}>
+          Subir ya
         </button>
       </div>
     );
@@ -485,7 +505,7 @@ export function DealsTable({
             const historica = scopeOf(deal, rolloutPorTienda) === "historica";
             return (
             <tr key={deal.dealId} className={historica ? "row--historica" : undefined}>
-              <td className="col-sticky cell-cliente">
+              <td data-label={l.cliente} className="col-sticky cell-cliente">
                 {deal.cliente ?? "—"}
                 {historica && (
                   <span
@@ -498,19 +518,19 @@ export function DealsTable({
                 {notaCliente && <div className="cell-cliente__nota">{notaCliente(deal)}</div>}
               </td>
               {mostrarTienda && (
-                <td className="cell-tienda">
+                <td data-label="Tienda" className="cell-tienda">
                   {(deal.concesionarioId && concesionarioNombres?.[deal.concesionarioId]) ?? "—"}
                 </td>
               )}
-              <td>
+              <td data-label="Avance" className="cell-avance">
                 <ProgressMeter deal={deal} />
               </td>
-              <td>{formatDate(deal.fechaSolicitud)}</td>
-              <td className="col-num">{formatCurrency(deal.montoAprobado)}</td>
-              <td>
+              <td data-label={l.fechaSolicitud}>{formatDate(deal.fechaSolicitud)}</td>
+              <td data-label={l.montoAprobado} className="col-num">{formatCurrency(deal.montoAprobado)}</td>
+              <td data-label={l.estatusKyc}>
                 <DateCell iso={deal.estatusKyc} />
               </td>
-              <td>
+              <td data-label={l.cotizacionEstatus} className="cell-doc">
                 <UploadCell
                   estatus={deal.cotizacionEstatus}
                   revision={deal.cotizacionRevision}
@@ -531,7 +551,7 @@ export function DealsTable({
                 />
                 {mostrarVerificacion && <VerificacionTag v={deal.cotizacionOcr} />}
               </td>
-              <td>
+              <td data-label={l.creditoLiberadoFecha}>
                 <CreditoLiberadoCell
                   iso={deal.creditoLiberadoFecha}
                   ventaConfirmada={Boolean(
@@ -542,7 +562,7 @@ export function DealsTable({
                   }
                 />
               </td>
-              <td>
+              <td data-label={l.disposicionCreditoFecha}>
                 <DateCell
                   iso={deal.disposicionCreditoFecha}
                   ayudaPendiente={
@@ -552,7 +572,7 @@ export function DealsTable({
                   }
                 />
               </td>
-              <td>
+              <td data-label={l.comprobanteEntregaEstatus} className="cell-doc">
                 <UploadCell
                   estatus={deal.comprobanteEntregaEstatus}
                   revision={deal.comprobanteRevision}
@@ -564,6 +584,7 @@ export function DealsTable({
                   }
                   ctaLabel="Subir comprobante"
                   historica={historica}
+                  antesDeEntregar={!historica && !ventaHecha(deal)}
                   permitirCorregir={permitirCorregir}
                   onUpload={
                     onUploadComprobante
@@ -584,11 +605,11 @@ export function DealsTable({
                   </button>
                 )}
               </td>
-              <td>
+              <td data-label={l.desembolsoFecha}>
                 <DateCell iso={deal.desembolsoFecha} />
               </td>
               {etapasExtra.map((e) => (
-                <td key={e.id}>
+                <td data-label={e.label} key={e.id}>
                   <DateCell iso={deal.etapasExtra?.[e.id] ?? null} />
                 </td>
               ))}

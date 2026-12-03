@@ -2896,3 +2896,245 @@ h3 {
   font-weight: 700;
   color: var(--verde-musgo);
 }
+
+/* --- Celular -------------------------------------------------------------
+   La tienda usa Paydesk sobre todo en el celular, en el mostrador. Debajo
+   de 640px:
+   - el encabezado ocupa una sola línea (logo, tienda y "Salir");
+   - las pestañas se deslizan de lado dentro de su barra, sin mover la
+     página (antes eran más anchas que la pantalla y toda la página se
+     desplazaba de lado);
+   - los filtros caben en el ancho;
+   - la tabla de clientes se vuelve una tarjeta por cliente, con cada dato
+     y su botón a la vista: en la tabla, "Subir comprobante" o "Validar
+     código" quedaban fuera de la pantalla, a la derecha. */
+@media (max-width: 640px) {
+  :root {
+    --gutter: 1rem;
+  }
+
+  .app-bar {
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+    padding: 0.55rem var(--gutter);
+  }
+
+  .app-bar .brand-mark {
+    gap: 0.45rem;
+    margin-bottom: 0;
+    flex: none;
+  }
+
+  .app-bar .brand-mark__logo {
+    --logo-alto: 1.2rem;
+  }
+
+  .app-bar .brand-mark__product {
+    font-size: 1.35rem;
+  }
+
+  .app-bar .header-right {
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .app-bar .store-badge {
+    padding: 0.3rem 0.6rem;
+    min-width: 0;
+  }
+
+  .app-bar .store-badge__nombre {
+    font-size: 0.82rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 34vw;
+  }
+
+  .tabs {
+    gap: 1.1rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabs a {
+    flex: none;
+    white-space: nowrap;
+    font-size: 0.92rem;
+    padding: 0.75rem 0.1rem;
+  }
+
+  .app-body {
+    padding-top: 1rem;
+  }
+
+  .callout-accion {
+    margin-top: 0.5rem;
+    padding: 0.8rem 0.9rem;
+  }
+
+  .filters {
+    margin-top: 1rem;
+    gap: 0.5rem;
+  }
+
+  .filters__row {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  /* Los periodos en una sola línea que se desliza: en tres renglones
+     empujaban la lista hasta la mitad de la pantalla. */
+  .filters__group {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: 0 var(--gutter);
+  }
+
+  .filters__group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filters__group .chip {
+    flex: none;
+  }
+
+  .chip {
+    padding: 0.42rem 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .filters__row--secondary .admin-search,
+  .filters__row--secondary input[type="search"] {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  /* Tabla → tarjetas. */
+  .deals-table-wrapper {
+    overflow: visible;
+    max-height: none;
+    background: none;
+    border: none;
+    border-radius: 0;
+  }
+
+  .deals-table,
+  .deals-table tbody {
+    display: block;
+    white-space: normal;
+  }
+
+  .deals-table thead {
+    display: none;
+  }
+
+  .deals-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+    padding: 0.95rem 1rem 1rem;
+    margin-bottom: 0.75rem;
+    background: var(--blanco);
+    border: 1px solid color-mix(in srgb, var(--verde-musgo) 12%, transparent);
+    border-radius: 14px;
+  }
+
+  .deals-table tbody tr:hover .col-sticky {
+    background: none;
+  }
+
+  .deals-table td,
+  .deals-table .col-sticky {
+    display: block;
+    position: static;
+    padding: 0;
+    border: none;
+    background: none;
+    text-align: left;
+    box-shadow: none;
+    min-width: 0;
+  }
+
+  .deals-table .col-num {
+    text-align: left;
+  }
+
+  .deals-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.2rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: color-mix(in srgb, var(--negro-off) 55%, transparent);
+  }
+
+  /* El cliente y su avance encabezan la tarjeta, a todo lo ancho. */
+  .deals-table td.cell-cliente,
+  .deals-table td.cell-avance,
+  .deals-table td.cell-tienda {
+    grid-column: 1 / -1;
+  }
+
+  .deals-table td.cell-cliente {
+    font-size: 1.02rem;
+    padding-bottom: 0.15rem;
+  }
+
+  .deals-table td.cell-cliente::before,
+  .deals-table td.cell-avance::before {
+    content: none;
+  }
+
+  /* Los documentos, con sus botones, también a todo lo ancho: es lo que la
+     tienda viene a hacer. */
+  .deals-table td.cell-doc {
+    grid-column: 1 / -1;
+  }
+
+  .deals-table .cell-upload-done {
+    flex-wrap: wrap;
+  }
+
+  .deals-table .upload-button,
+  .deals-table .accion-fila {
+    min-height: 2.5rem;
+  }
+
+  .row--historica td:not(.col-sticky) {
+    opacity: 1;
+  }
+
+  .row--historica {
+    opacity: 0.8;
+  }
+
+  /* En iPhone, un campo con letra de menos de 16px hace zoom al tocarlo y
+     la pantalla queda descuadrada. */
+  .admin-search,
+  .upload-form input[type="text"],
+  .upload-form input[type="date"],
+  .upload-form input[type="number"],
+  .filters__rango input[type="date"],
+  .login-card input,
+  .rollout-card__control input[type="date"] {
+    font-size: 16px;
+  }
+
+  /* Diccionario de campos (panel): la propiedad de HubSpot debajo de su nombre. */
+  .dictionary-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+}
