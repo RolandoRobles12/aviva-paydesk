@@ -181,7 +181,8 @@ describe("tienda de práctica", () => {
     const ana = nuevos.find((d) => d.dealId === "ana")!;
     expect(ana.cotizacionEstatus).toBe("completado");
     expect(ana.cotizacionMontoTotalCompra).toBe(18_450);
-    expect(requiereAccion(ana, rollout)).toBe(true); // falta el comprobante
+    // El comprobante se le pide hasta que haya venta: por ahora no debe nada.
+    expect(requiereAccion(ana, rollout)).toBe(false);
   });
 
   it("corregir una cotización ya subida es un reemplazo", () => {

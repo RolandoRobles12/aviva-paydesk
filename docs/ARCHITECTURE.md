@@ -196,6 +196,17 @@ Las pantallas lo dicen según cómo esté configurado, no con una regla condicio
 
 `paydesk_vales/{codigo}` (el código es el id del documento, así que la búsqueda de la caja es un `get` directo), su subcolección `lecturas`, y `paydesk_vale_intentos`. Ninguna se lee desde el cliente: todo pasa por Cloud Functions — si la colección fuera legible, una tienda podría enumerar los vales de otras.
 
+## Lo que le toca a la tienda
+
+"Te toca a ti" y el aviso de arriba de su lista salen de una sola regla, `documentoQueFalta` (`web/src/lib/dealScope.ts`): la **cotización** desde que el crédito se aprueba, y el **comprobante de entrega solo después de la venta** (código validado en caja, disposición según el origen configurado, o el deal en la etapa de HubSpot `1341580184`). Antes el comprobante se pedía desde el principio y la lista se llenaba de clientes que ni habían comprado; subirlo antes sigue permitido, solo no se reclama. Un documento en revisión espera a Aviva; lo desembolsado y lo anterior al arranque de la tienda no deben nada.
+
+Para que se sienta urgente (`web/src/lib/urgencia.ts`, `components/AvisoPendientes.tsx`):
+- El aviso dice **cuánto dinero está detenido** por cada documento (suma del monto aprobado): "$X en ventas detenidas hasta que subas el comprobante de entrega" y "$Y en créditos aprobados que no avanzan sin tu cotización", y cuántos días lleva el más atrasado. Se pone rojo cuando alguno pasa de 7 días.
+- Bajo cada cliente: "Falta comprobante · hace 12 días", en ámbar desde los 3 días y en rojo desde los 7. Se cuenta desde la venta (comprobante) o desde la solicitud (cotización).
+- En "Te toca a ti", mientras la tienda no elija otro orden, primero el que más lleva esperando.
+
+La tienda de práctica de la capacitación usa los mismos componentes.
+
 ## Panel de administración
 
 En `/admin`, con cuentas de **Firebase Auth (Google)** que llevan un custom claim `admin: true`. Cada endpoint admin verifica el claim vía `assertAdmin()`. El login de admin siempre persiste la sesión entre reinicios del navegador (`browserLocalPersistence`), igual que el de las tiendas.

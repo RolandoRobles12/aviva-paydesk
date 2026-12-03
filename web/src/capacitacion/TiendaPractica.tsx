@@ -4,8 +4,9 @@ import { DealFilters, FILTROS_INICIALES, aplicarFiltros, type Filtros } from "..
 import { Modal } from "../components/Modal";
 import { CotizacionUploadForm } from "../components/CotizacionUploadForm";
 import { ComprobanteUploadForm } from "../components/ComprobanteUploadForm";
-import { requiereAccion } from "../lib/dealScope";
-import { ordenarDeals, type SortKey, type SortState } from "../lib/dealSort";
+import { type SortKey, type SortState } from "../lib/dealSort";
+import { ordenarParaTienda, resumenUrgencia } from "../lib/urgencia";
+import { AvisoPendientes, NotaEspera } from "../components/AvisoPendientes";
 import { SubidaError, type UploadResult } from "../lib/uploads";
 import type { PayDeskDeal } from "../types/deal";
 import { useCapacitacion } from "./contexto";
@@ -67,7 +68,7 @@ export function TiendaPractica({
   dealsRef.current = deals;
 
   const visibles = useMemo(
-    () => ordenarDeals(aplicarFiltros(deals, filtros, rollout), sort, NOMBRES),
+    () => ordenarParaTienda(aplicarFiltros(deals, filtros, rollout), sort, filtros.estado, rollout, NOMBRES),
     [deals, filtros, rollout, sort],
   );
   const estado: EstadoTienda = { deals, visibles, filtros };
@@ -89,7 +90,13 @@ export function TiendaPractica({
     }
   }, [todas, onCompletado]);
 
-  const porHacer = deals.filter((d) => requiereAccion(d, rollout)).length;
+  const urgencia = resumenUrgencia(deals, rollout);
+
+  // Igual que el portal real: en "Te toca a ti", primero lo más atrasado.
+  useEffect(() => {
+    if (filtros.estado === "requieren-accion") setSort(null);
+    else setSort((s) => s ?? { key: "fechaSolicitud", dir: "desc" });
+  }, [filtros.estado]);
 
   async function subir(s: SubidaPractica): Promise<UploadResult> {
     await new Promise((r) => setTimeout(r, ESPERA_MS));
@@ -131,21 +138,10 @@ export function TiendaPractica({
       </div>
 
       <div className="cap-tienda__lista">
-        {porHacer > 0 && (
-          <button
-            type="button"
-            className="callout-accion"
-            onClick={() => setFiltros({ ...filtros, estado: "requieren-accion" })}
-          >
-            <span className="callout-accion__count">{porHacer}</span>
-            <span>
-              {porHacer === 1
-                ? "cliente está esperando un documento tuyo"
-                : "clientes están esperando un documento tuyo"}
-              <span className="callout-accion__cta">Ver cuáles →</span>
-            </span>
-          </button>
-        )}
+        <AvisoPendientes
+          resumen={urgencia}
+          onVer={() => setFiltros({ ...filtros, estado: "requieren-accion" })}
+        />
         <DealFilters deals={deals} filtros={filtros} rolloutPorTienda={rollout} onChange={setFiltros} />
         {visibles.length === 0 ? (
           <div className="empty-state">
@@ -168,6 +164,7 @@ export function TiendaPractica({
             onSort={handleSort}
             onUploadCotizacion={(dealId) => setVentana({ tipo: "cotizacion", dealId })}
             onUploadComprobante={(dealId) => setVentana({ tipo: "comprobante", dealId })}
+            notaCliente={(deal) => <NotaEspera deal={deal} rolloutPorTienda={rollout} />}
           />
         )}
       </div>
