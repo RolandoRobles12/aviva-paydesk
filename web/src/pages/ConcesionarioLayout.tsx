@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { NavLink, Outlet, useNavigate, useOutletContext } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import {
   accesoDeSesion,
@@ -80,6 +80,8 @@ export function useConcesionario() {
  */
 export function ConcesionarioLayout() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_INICIALES);
   // Aparte de `state` porque el listener de deals reescribe `state` en cada
@@ -200,6 +202,11 @@ export function ConcesionarioLayout() {
   const concesionarios = state.status === "ready" ? state.concesionarios : [];
   const deals = state.status === "ready" ? state.deals : [];
   const rolloutPorTienda = state.status === "ready" ? state.rolloutPorTienda : {};
+  // En el celular las pestañas se deslizan de lado: la activa se acomoda a
+  // la vista (por ejemplo, al entrar directo a "Aprende").
+  useEffect(() => {
+    document.querySelector(".tabs a.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname, state.status]);
 
   const concesionarioNombres = useMemo(
     () => Object.fromEntries(concesionarios.map((c) => [c.concesionarioId, c.nombre])),

@@ -945,6 +945,8 @@ export interface GrabacionResumen {
   dispositivo: DispositivoUso;
   inicio: number;
   fin: number;
+  /** Tiempo grabado (sin los ratos inactivos). Null en grabaciones de antes de pausar por inactividad. */
+  activoMs: number | null;
   fragmentos: number;
   bytes: number;
   pantallas: string[];
@@ -962,7 +964,7 @@ export interface MomentoGrabacion {
   texto: string;
 }
 
-export interface GrabacionDetalle extends Omit<GrabacionResumen, "fragmentos" | "bytes" | "pantallas"> {
+export interface GrabacionDetalle extends Omit<GrabacionResumen, "fragmentos" | "bytes" | "pantallas" | "activoMs"> {
   fragmentos: { n: number; inicio: number; fin: number; bytes: number; pantallas: string[]; ancho: number; alto: number }[];
   momentos: MomentoGrabacion[];
 }

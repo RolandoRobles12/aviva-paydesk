@@ -59,6 +59,13 @@ export interface GrabacionDoc {
   fin: Timestamp;
   fragmentos: number;
   bytes: number;
+  /**
+   * Tiempo grabado (suma de lo que dura cada pedazo). Como la grabación se
+   * pausa al no haber actividad, es el tiempo que de verdad se usó; `fin -
+   * inicio` incluye los ratos con la pestaña abierta sin tocar. Ausente en
+   * grabaciones anteriores a este cambio.
+   */
+  activoMs?: number;
   pantallas: string[];
   /** Si se grabó porque Aviva eligió a la persona, no por azar. */
   elegida: boolean;
@@ -216,6 +223,9 @@ export async function guardarFragmento(params: {
         fin: Timestamp.fromMillis(fin),
         fragmentos: FieldValue.increment(previo ? 0 : 1),
         bytes: FieldValue.increment(f.bytes - (previo?.bytes ?? 0)),
+        activoMs: FieldValue.increment(
+          Math.max(0, f.fin - f.inicio) - (previo ? Math.max(0, previo.fin - previo.inicio) : 0),
+        ),
         ...(f.pantallas.length > 0 ? { pantallas: FieldValue.arrayUnion(...f.pantallas) } : {}),
         expira: Timestamp.fromMillis(fin + params.diasRetencion * DIA_MS),
       },

@@ -6,7 +6,7 @@ import {
   type GrabacionDetalle,
   type MomentoGrabacion,
 } from "../../lib/firebase";
-import { cargarPedazos, cargarRrweb } from "../../lib/reproductor";
+import { cargarPedazos, cargarRrweb, comprimirInactividad, type TramoInactivo } from "../../lib/reproductor";
 import { useEsSuperAdmin } from "../../lib/adminRol";
 import { Badge, Card, Cargando, Notice, PageHeader } from "../../components/admin/ui";
 import { fechaHora } from "./UsoPage";
@@ -59,8 +59,9 @@ export function UsoGrabacionPage() {
   const [velocidad, setVelocidad] = useState(1);
   const [actual, setActual] = useState(0);
   const [total, setTotal] = useState(0);
-  /** Reloj del servidor del primer evento: con él se ubican los momentos en la línea de tiempo. */
-  const [base, setBase] = useState(0);
+  /** Hora real → posición en la línea de tiempo (sin los ratos inactivos), para ubicar los momentos. */
+  const [posicion, setPosicion] = useState<(hora: number) => number>(() => () => 0);
+  const [inactivos, setInactivos] = useState<TramoInactivo[]>([]);
   const marco = useRef<HTMLDivElement>(null);
   const escenario = useRef<HTMLDivElement>(null);
   const replayer = useRef<Replayer | null>(null);
@@ -96,7 +97,9 @@ export function UsoGrabacionPage() {
           return;
         }
         tamano.current = { ancho: fragmentos[0]?.ancho ?? 1280, alto: fragmentos[0]?.alto ?? 800 };
-        const r = new Replayer(eventos as never, {
+        // Sin los ratos en que nadie tocó la pantalla (ver comprimirInactividad).
+        const comprimida = comprimirInactividad(eventos);
+        const r = new Replayer(comprimida.eventos as never, {
           root: escenario.current,
           skipInactive: true,
           showWarning: false,
@@ -112,7 +115,8 @@ export function UsoGrabacionPage() {
         r.on("finish", () => setReproduciendo(false));
         replayer.current = r;
         setTotal(r.getMetaData().totalTime);
-        setBase(fragmentos[0]?.inicio ?? data.inicio);
+        setPosicion(() => comprimida.posicion);
+        setInactivos(comprimida.tramos);
         r.pause(0);
         ajustar();
         setListo(true);
@@ -181,7 +185,8 @@ export function UsoGrabacionPage() {
     }
   }
 
-  const momentos = (detalle?.momentos ?? []).map((m) => ({ ...m, t: m.en - base }));
+  const momentos = (detalle?.momentos ?? []).map((m) => ({ ...m, t: posicion(m.en) }));
+  const inactivoTotal = inactivos.reduce((s, t) => s + t.duracion, 0);
 
   return (
     <section>
@@ -190,7 +195,10 @@ export function UsoGrabacionPage() {
         volver={{ to: "/admin/uso/grabaciones", label: "Grabaciones" }}
         descripcion={
           detalle
-            ? `${detalle.email ?? "—"} · ${fechaHora(detalle.inicio)} · ${duracion(detalle.fin - detalle.inicio)}`
+            ? `${detalle.email ?? "—"} · ${fechaHora(detalle.inicio)} · ` +
+              (listo && inactivoTotal > 0
+                ? `${duracion(total)} de uso (abierta ${duracion(detalle.fin - detalle.inicio)})`
+                : duracion(detalle.fin - detalle.inicio))
             : undefined
         }
         acciones={
@@ -229,6 +237,17 @@ export function UsoGrabacionPage() {
               value={actual}
               onChange={(e) => ir(Number(e.target.value))}
             />
+            {inactivos.map((t, i) => (
+              <button
+                key={`i${i}`}
+                type="button"
+                className="uso-reproductor__marca uso-reproductor__marca--inactivo"
+                style={{ left: `${(t.en / Math.max(1, total)) * 100}%` }}
+                title={`${reloj(t.en)} · Inactivo ${duracion(t.duracion)}`}
+                aria-label={`Inactivo ${duracion(t.duracion)}`}
+                onClick={() => ir(t.en)}
+              />
+            ))}
             {momentos
               .filter((m) => m.t >= 0 && m.t <= total)
               .map((m, i) => (
@@ -252,8 +271,9 @@ export function UsoGrabacionPage() {
           </select>
         </div>
         <p className="adm-field__ayuda">
-          Lo escrito sale como ****, los nombres y montos de clientes van tapados y la cámara no se graba. Los ratos
-          sin actividad se saltan solos.
+          Lo escrito sale como ****, los nombres y montos de clientes van tapados y la cámara no se graba. Los ratos de
+          más de 1 minuto sin que nadie tocara la pantalla se quitan de la línea de tiempo: son las marcas grises
+          {inactivoTotal > 0 ? ` (en esta sesión, ${duracion(inactivoTotal)} en total)` : ""}.
         </p>
       </div>
 

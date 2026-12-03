@@ -1409,6 +1409,19 @@
   background: var(--adm-rojo);
 }
 
+/* Un rato inactivo que se quitó de la línea de tiempo: una raya gris
+   debajo de la barra, para no confundirla con los momentos de arriba. */
+.uso-reproductor__marca--inactivo {
+  top: auto;
+  bottom: -14px;
+  width: 4px;
+  height: 12px;
+  margin-left: -2px;
+  border: none;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--negro-off) 35%, transparent);
+}
+
 /* --- Ventana de edición (Editar tienda) -------------------------------- */
 
 /* Más ancha que las ventanas de subir archivo: cada persona va en su fila
@@ -1726,4 +1739,18 @@
   margin: 0.25rem 0 0.5rem;
   font-size: 0.9rem;
   color: var(--adm-texto-suave);
+}
+
+/* En iPhone, un campo con letra de menos de 16px hace zoom al tocarlo y la
+   pantalla queda descuadrada. */
+@media (max-width: 640px) {
+  .adm-main input[type="text"],
+  .adm-main input[type="email"],
+  .adm-main input[type="number"],
+  .adm-main input[type="date"],
+  .adm-main input[type="search"],
+  .adm-main select,
+  .adm-main textarea {
+    font-size: 16px;
+  }
 }

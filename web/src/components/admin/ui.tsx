@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Link, NavLink } from "react-router-dom";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Link, NavLink, useLocation } from "react-router-dom";
 
 /**
  * Piezas comunes del panel de administración. Todas las pantallas se arman
@@ -37,8 +37,14 @@ export function PageHeader({
 
 /** Pestañas para secciones hermanas de un mismo apartado del menú. */
 export function Tabs({ items }: { items: { to: string; label: string }[] }) {
+  const nav = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  // En el celular las pestañas se deslizan de lado: la activa, a la vista.
+  useEffect(() => {
+    nav.current?.querySelector("a.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname]);
   return (
-    <nav className="adm-tabs" aria-label="Secciones">
+    <nav className="adm-tabs" aria-label="Secciones" ref={nav}>
       {items.map((t) => (
         <NavLink key={t.to} to={t.to} end>
           {t.label}

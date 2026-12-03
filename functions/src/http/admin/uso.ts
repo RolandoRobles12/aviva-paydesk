@@ -125,6 +125,7 @@ export const adminListGrabaciones = onCall<Filtro & { email?: string }>(
           dispositivo: g.dispositivo,
           inicio: g.inicio.toMillis(),
           fin: g.fin.toMillis(),
+          activoMs: g.activoMs ?? null,
           fragmentos: g.fragmentos,
           bytes: g.bytes,
           pantallas: g.pantallas,

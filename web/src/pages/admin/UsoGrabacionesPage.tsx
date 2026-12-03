@@ -128,7 +128,13 @@ export function UsoGrabacionesPage() {
                   </td>
                   <td>{g.tiendas.map((id) => tiendas[id] ?? id).join(", ")}</td>
                   <td>{NOMBRE_DISPOSITIVO[g.dispositivo]}</td>
-                  <td className="num">{duracion(g.fin - g.inicio)}</td>
+                  <td className="num">
+                    {/* Tiempo de uso; las grabaciones de antes de pausar por inactividad solo tienen el total. */}
+                    {duracion(g.activoMs ?? g.fin - g.inicio)}
+                    {g.activoMs != null && g.fin - g.inicio - g.activoMs > 5 * 60_000 && (
+                      <div className="adm-field__ayuda">abierta {duracion(g.fin - g.inicio)}</div>
+                    )}
+                  </td>
                   <td style={{ maxWidth: "18rem" }}>
                     {g.pantallas.slice(0, 4).join(", ")}
                     {g.pantallas.length > 4 ? ` y ${g.pantallas.length - 4} más` : ""}
