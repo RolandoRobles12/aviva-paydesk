@@ -21,11 +21,12 @@ export { getVendedorClientes } from "./http/getVendedorClientes";
 
 // --- Cliente final (sin sesión: el token de la URL es lo que autoriza) ---
 export { getVale } from "./http/getVale";
+export { verLigaContrasena, crearContrasenaConLiga, pedirLigaContrasena } from "./http/ligaContrasena";
 
 // --- Admin (Firebase Auth email/password + `admin` claim) ---
 export { adminListConcesionarios } from "./http/admin/listConcesionarios";
 export { adminUpdateConcesionario } from "./http/admin/updateConcesionario";
-export { adminLigaContrasena } from "./http/admin/ligaContrasena";
+export { adminLigaContrasena, adminEnviarCorreoContrasena } from "./http/admin/ligaContrasena";
 export {
   adminGetFieldDictionary,
   adminSetFieldDictionary,
@@ -58,6 +59,12 @@ export {
   adminReenviarAvisoDesembolso,
 } from "./http/admin/notificaciones";
 export {
+  adminGetCorreo,
+  adminConectarCorreo,
+  adminDesconectarCorreo,
+  adminProbarCorreo,
+} from "./http/admin/correo";
+export {
   adminGetStageDateProperties,
   adminSetStageDateProperties,
 } from "./http/admin/stageDateProperties";
@@ -67,7 +74,7 @@ export {
   adminRevokeAdmin,
   adminSetAdminRol,
 } from "./http/admin/admins";
-export { adminGetConcesionarioDeals } from "./http/admin/viewConcesionarioDeals";
+export { adminListSolicitudes, adminVerificacionesSolicitudes } from "./http/admin/solicitudes";
 export { adminUploadCotizacion } from "./http/admin/uploadCotizacion";
 export { adminUploadComprobante } from "./http/admin/uploadComprobante";
 export { adminSyncConstrurama } from "./http/admin/syncConstrurama";

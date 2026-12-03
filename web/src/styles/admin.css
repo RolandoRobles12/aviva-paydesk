@@ -325,6 +325,35 @@
   font-size: 0.88rem;
 }
 
+/* Inicio: los pendientes de seguimiento, cada uno liga a su lista. */
+.adm-seguimiento {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.75rem;
+}
+
+.adm-seguimiento__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--adm-borde);
+  border-radius: var(--adm-radio);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+
+.adm-seguimiento__item:hover,
+.adm-seguimiento__item:focus-visible {
+  border-color: var(--verde-accion);
+}
+
+.adm-seguimiento__atrasada {
+  color: var(--ambar);
+  font-weight: 600;
+}
+
 .adm-resumen .adm-btn {
   align-self: flex-start;
   margin-top: 0.5rem;

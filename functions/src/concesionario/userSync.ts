@@ -124,16 +124,3 @@ export function accesosDeCorreo(
   };
 }
 
-/**
- * El `oobCode` de una liga de restablecer contraseña que generó Firebase.
- * Es lo único que necesita nuestra pantalla /restablecer, así que con él se
- * arma la liga directa a Paydesk en lugar de pasar por la página genérica
- * de Firebase. Null si la liga no trae código.
- */
-export function oobCodeDeLiga(liga: string): string | null {
-  try {
-    return new URL(liga).searchParams.get("oobCode") || null;
-  } catch {
-    return null;
-  }
-}

@@ -1,16 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { accesosDeCorreo, oobCodeDeLiga } from "../src/concesionario/userSync";
+import { Timestamp } from "firebase-admin/firestore";
+import { accesosDeCorreo } from "../src/concesionario/userSync";
+import { estadoLiga, tokenConFormato } from "../src/firestore/ligasContrasenaRepository";
 
-describe("oobCodeDeLiga", () => {
-  it("saca el código de la liga que genera Firebase", () => {
-    const liga =
-      "https://paydesk.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=ABC-123_x&apiKey=k&lang=es";
-    expect(oobCodeDeLiga(liga)).toBe("ABC-123_x");
+describe("liga de contraseña de Paydesk", () => {
+  const ahora = Date.parse("2026-12-02T12:00:00Z");
+  const liga = (cambios = {}) => ({
+    expira: Timestamp.fromMillis(ahora + 3_600_000),
+    usadaEn: null,
+    reemplazadaEn: null,
+    ...cambios,
   });
 
-  it("null si la liga no trae código o no es una URL", () => {
-    expect(oobCodeDeLiga("https://ejemplo.com/__/auth/action?mode=resetPassword")).toBeNull();
-    expect(oobCodeDeLiga("no es una liga")).toBeNull();
+  it("vale hasta que vence, se usa o la reemplaza una más nueva", () => {
+    expect(estadoLiga(liga(), ahora)).toBe("valida");
+    expect(estadoLiga(liga({ expira: Timestamp.fromMillis(ahora) }), ahora)).toBe("vencida");
+    expect(estadoLiga(liga({ usadaEn: Timestamp.fromMillis(ahora) }), ahora)).toBe("usada");
+    expect(estadoLiga(liga({ reemplazadaEn: Timestamp.fromMillis(ahora) }), ahora)).toBe("reemplazada");
+  });
+
+  it("solo acepta tokens con el formato que genera Paydesk", () => {
+    expect(tokenConFormato("a".repeat(43))).toBe(true);
+    expect(tokenConFormato("a".repeat(42))).toBe(false);
+    expect(tokenConFormato("a".repeat(42) + "/")).toBe(false);
   });
 });
 

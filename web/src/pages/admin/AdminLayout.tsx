@@ -20,6 +20,7 @@ interface ItemMenu {
  * de HubSpot) son pestañas dentro de un solo apartado, no entradas sueltas.
  */
 const DIA_A_DIA: ItemMenu[] = [
+  { to: "/admin/solicitudes", label: "Solicitudes" },
   { to: "/admin/revision", label: "Revisión de documentos", conteo: "revisiones" },
   { to: "/admin/tiendas", label: "Tiendas" },
   { to: "/admin/vales", label: "Vales", incluye: ["/admin/reporte-vales"] },
@@ -30,6 +31,7 @@ const DIA_A_DIA: ItemMenu[] = [
 const CONFIGURACION: ItemMenu[] = [
   { to: "/admin/ocr", label: "Verificación de documentos" },
   { to: "/admin/notificaciones", label: "Avisos en Slack" },
+  { to: "/admin/correo", label: "Correo de Paydesk" },
   { to: "/admin/etapas", label: "Etapas del crédito" },
   {
     to: "/admin/diccionario",

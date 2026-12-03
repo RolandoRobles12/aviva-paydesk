@@ -1345,6 +1345,19 @@ h3 {
   color: var(--negro-off);
 }
 
+/* Vista del admin: número de solicitud y cuánto lleva esperando. */
+.cell-cliente__nota {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--negro-off) 60%, transparent);
+}
+
+.cell-cliente__espera--atrasada {
+  color: var(--ambar);
+  font-weight: 600;
+}
+
 /* Money and other figures that must line up down a column. */
 .deals-table .col-num {
   text-align: right;

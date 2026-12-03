@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   destinoDeSesionAbierta,
-  enviarRestablecerContrasena,
+  recuperarContrasena,
   loginConcesionario,
 } from "../lib/firebase";
 import { BrandMark } from "../components/BrandMark";
@@ -66,7 +66,7 @@ export function LoginPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await enviarRestablecerContrasena(email);
+      await recuperarContrasena(email);
       setRecuperado(true);
     } catch {
       // Same message whether the account exists or not — otherwise this

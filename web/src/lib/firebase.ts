@@ -384,7 +384,8 @@ export const adminUpdateConcesionarioCallable = httpsCallable<
 export const adminLigaContrasenaCallable = httpsCallable<
   { concesionarioId: string; email: string },
   {
-    oobCode: string;
+    /** Token de la liga de Paydesk: dura 24 horas y sirve una vez. */
+    liga: string;
     /** false: nunca terminó de crear su contraseña (la invitación sigue pendiente). */
     tieneContrasena: boolean;
     /** La cuenta no existía en Firebase Auth y se volvió a crear con sus tiendas. */
@@ -392,10 +393,87 @@ export const adminLigaContrasenaCallable = httpsCallable<
   }
 >(functions, "adminLigaContrasena");
 
-/** La liga directa a nuestra pantalla /restablecer, la misma a la que lleva el correo. */
-export function ligaRestablecer(oobCode: string): string {
-  return `${window.location.origin}/restablecer?oobCode=${encodeURIComponent(oobCode)}`;
+/**
+ * La liga a nuestra pantalla /restablecer con una liga de Paydesk (24 h).
+ * El correo de Firebase llega a la misma pantalla, pero con `oobCode`.
+ */
+export function ligaRestablecer(liga: string): string {
+  return `${window.location.origin}/restablecer?liga=${encodeURIComponent(liga)}`;
 }
+
+/** A qué correo es una liga de Paydesk, si sigue válida. Sin sesión. */
+export const verLigaContrasenaCallable = httpsCallable<
+  { liga: string },
+  { email: string; expira: string }
+>(functions, "verLigaContrasena");
+
+/**
+ * Invitación o restablecer contraseña a alguien de una tienda. Sale de la
+ * cuenta de Google conectada en /admin/correo, con liga de Paydesk de 24 h;
+ * sin cuenta conectada (o con su permiso roto) se manda el correo de
+ * Firebase como antes, cuya liga vence en 1 hora.
+ */
+export async function enviarCorreoContrasena(
+  concesionarioId: string,
+  email: string,
+): Promise<{ via: "paydesk"; remitente: string } | { via: "firebase"; aviso: string | null }> {
+  const { data } = await adminEnviarCorreoContrasenaCallable({ concesionarioId, email });
+  if (data.via === "paydesk") return { via: "paydesk", remitente: data.remitente };
+  await enviarRestablecerContrasena(email);
+  return { via: "firebase", aviso: data.aviso };
+}
+
+const adminEnviarCorreoContrasenaCallable = httpsCallable<
+  { concesionarioId: string; email: string },
+  | { via: "paydesk"; remitente: string; tieneContrasena: boolean }
+  | { via: "firebase"; aviso: string | null; tieneContrasena: boolean }
+>(functions, "adminEnviarCorreoContrasena");
+
+const pedirLigaContrasenaCallable = httpsCallable<{ email: string }, { via: "paydesk" | "firebase" }>(
+  functions,
+  "pedirLigaContrasena",
+);
+
+/** "¿Olvidaste tu contraseña?": por la cuenta de Google de Paydesk si hay una conectada, si no por Firebase. */
+export async function recuperarContrasena(email: string): Promise<void> {
+  const { data } = await pedirLigaContrasenaCallable({ email });
+  if (data.via === "firebase") await enviarRestablecerContrasena(email);
+}
+
+export interface RemitenteCorreo {
+  email: string;
+  conectadoPor: string;
+  conectadoEn: string;
+  error: string | null;
+  errorEn: string | null;
+  ultimoEnvio: string | null;
+}
+
+export const adminGetCorreoCallable = httpsCallable<
+  void,
+  { remitente: RemitenteCorreo | null; clientId: string | null; scopes: string[] }
+>(functions, "adminGetCorreo");
+
+export const adminConectarCorreoCallable = httpsCallable<
+  { code: string; redirectUri: string },
+  { email: string }
+>(functions, "adminConectarCorreo");
+
+export const adminDesconectarCorreoCallable = httpsCallable<void, { ok: true }>(
+  functions,
+  "adminDesconectarCorreo",
+);
+
+export const adminProbarCorreoCallable = httpsCallable<void, { ok: boolean; mensaje: string }>(
+  functions,
+  "adminProbarCorreo",
+);
+
+/** Guarda la contraseña con una liga de Paydesk. Sin sesión. */
+export const crearContrasenaConLigaCallable = httpsCallable<
+  { liga: string; password: string },
+  { ok: true; email: string }
+>(functions, "crearContrasenaConLiga");
 
 export const adminGetFieldDictionaryCallable = httpsCallable<
   void,
@@ -427,17 +505,37 @@ export const adminRevokeAdminCallable = httpsCallable<
   { ok: true }
 >(functions, "adminRevokeAdmin");
 
-export const adminGetConcesionarioDealsCallable = httpsCallable<
-  { concesionarioId: string },
+export interface TiendaSolicitudes {
+  concesionarioId: string;
+  nombre: string;
+  numero: string | null;
+  /** Correos con acceso a la tienda: a quién buscar para dar seguimiento. */
+  usuarios: string[];
+  rolloutDesde: string | null;
+}
+
+/** Todas las solicitudes vivas de todas las tiendas, para /admin/solicitudes. */
+export const adminListSolicitudesCallable = httpsCallable<
+  void,
   {
-    concesionario: PayDeskConcesionario;
     deals: PayDeskDeal[];
+    tiendas: TiendaSolicitudes[];
     labels: FieldLabels;
     etapas: EtapaConfig[];
-    rolloutDesde: string | null;
     origenDisposicion: OrigenDisposicion;
   }
->(functions, "adminGetConcesionarioDeals");
+>(functions, "adminListSolicitudes");
+
+/** La verificación de los documentos de las solicitudes en pantalla (máximo 60). */
+export const adminVerificacionesSolicitudesCallable = httpsCallable<
+  { dealIds: string[] },
+  {
+    verificaciones: Record<
+      string,
+      { cotizacion: VerificacionDocumento | null; comprobante: VerificacionDocumento | null }
+    >;
+  }
+>(functions, "adminVerificacionesSolicitudes");
 
 export const adminGetFieldLabelsCallable = httpsCallable<
   void,
@@ -674,6 +772,8 @@ export interface EstadoSistema {
   revisiones: { pendientes: number; masAntiguaHoras: number | null };
   notificaciones: { activo: boolean; destinos: number; recordatorioHoras: number };
   verificacion: { modo: ModoOcr; modelo: ModeloOcr };
+  /** La cuenta de Google que manda los correos; null si no hay una conectada. */
+  correo: { email: string; error: string | null } | null;
 }
 
 export const adminEstadoSistemaCallable = httpsCallable<void, EstadoSistema>(

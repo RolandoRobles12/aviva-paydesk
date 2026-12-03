@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { confirmPasswordReset, verifyPasswordResetCode } from "firebase/auth";
-import { auth } from "../lib/firebase";
+import {
+  auth,
+  crearContrasenaConLigaCallable,
+  verLigaContrasenaCallable,
+} from "../lib/firebase";
 import { BrandMark } from "../components/BrandMark";
 import { PasswordInput } from "../components/PasswordInput";
 
@@ -21,6 +25,12 @@ type LoadState =
  * both cases: Firebase doesn't distinguish "first password" from "new
  * password", it's the same oobCode mechanism either way.
  *
+ * It also takes Paydesk's own link (`?liga=`), the one an admin copies
+ * and sends by WhatsApp: Firebase's links expire in an hour and that's not
+ * configurable, so that one is ours, lasts 24 hours, and the password is
+ * saved server-side (`crearContrasenaConLiga`). See
+ * functions/src/firestore/ligasContrasenaRepository.ts.
+ *
  * A bare password form with no context is exactly what a phishing page
  * looks like, so this leans on: the same branded card as every other
  * screen, a line naming where the invite came from, and feedback on the
@@ -29,6 +39,7 @@ type LoadState =
 export function RestablecerContrasenaPage() {
   const [params] = useSearchParams();
   const oobCode = params.get("oobCode");
+  const liga = params.get("liga");
   const [state, setState] = useState<LoadState>({ status: "verificando" });
   const [password, setPassword] = useState("");
   const [confirmacion, setConfirmacion] = useState("");
@@ -36,6 +47,20 @@ export function RestablecerContrasenaPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (liga) {
+      verLigaContrasenaCallable({ liga })
+        .then(({ data }) => setState({ status: "lista", email: data.email }))
+        .catch((err) =>
+          setState({
+            status: "error",
+            message:
+              err instanceof Error && err.message
+                ? err.message
+                : "No pudimos revisar tu liga. Recarga la página e intenta de nuevo.",
+          }),
+        );
+      return;
+    }
     if (!oobCode) {
       setState({
         status: "error",
@@ -52,7 +77,7 @@ export function RestablecerContrasenaPage() {
             "Este link ya expiró o ya se usó. Pide que te reenvíen la invitación desde el panel, o usa \"¿Olvidaste tu contraseña?\" en la pantalla de entrar.",
         }),
       );
-  }, [oobCode]);
+  }, [oobCode, liga]);
 
   const cumpleLongitud = password.length >= MIN_LENGTH;
   const coincide = confirmacion.length > 0 && password === confirmacion;
@@ -64,10 +89,15 @@ export function RestablecerContrasenaPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await confirmPasswordReset(auth, oobCode!, password);
+      if (liga) await crearContrasenaConLigaCallable({ liga, password });
+      else await confirmPasswordReset(auth, oobCode!, password);
       setState({ status: "hecho" });
-    } catch {
-      setError("No se pudo guardar la contraseña. Intenta de nuevo.");
+    } catch (err) {
+      setError(
+        liga && err instanceof Error && err.message
+          ? err.message
+          : "No se pudo guardar la contraseña. Intenta de nuevo.",
+      );
       setSubmitting(false);
     }
   }

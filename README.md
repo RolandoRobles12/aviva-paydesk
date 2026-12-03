@@ -55,7 +55,7 @@ Rutas:
 - `/ayuda` — la misma capacitación, abierta y sin sesión, para mandarla antes de invitar a una tienda; `/ayuda/asesores`, la del asesor de ventas
 - `/vale/:token` — el vale del cliente final, sin sesión (le llega por WhatsApp)
 - `/admin` — panel de Aviva, con menú lateral (en celular, botón "Menú"). Empieza en **Inicio** (`/admin/inicio`), que resume lo que hay que atender.
-  - Día a día (todos los admins): Revisión de documentos (por revisar / por tienda), Tiendas, Vales (buscar un vale / reporte), Métricas (lo que Paydesk le cambia al negocio, también para stakeholders) y Uso del portal (cómo usan Paydesk las tiendas y los asesores, con grabaciones de sesión; ver "Uso del portal" en `docs/ARCHITECTURE.md`).
+  - Día a día (todos los admins): Solicitudes (todas las tiendas en una lista, con los pendientes a los que hay que dar seguimiento: validar código, comprobante, desembolso), Revisión de documentos (por revisar / por tienda), Tiendas, Vales (buscar un vale / reporte), Métricas (lo que Paydesk le cambia al negocio, también para stakeholders) y Uso del portal (cómo usan Paydesk las tiendas y los asesores, con grabaciones de sesión; ver "Uso del portal" en `docs/ARCHITECTURE.md`).
   - Configuración (solo super admin): Verificación de documentos, Avisos en Slack, Etapas del crédito (incluye de dónde sale la fecha de disposición), Conexión con HubSpot (campos, fechas de etapa, cancelaciones y nombres de columnas), Administradores y Estado del sistema (estado e historial de cambios).
 
 Los componentes y estilos del panel están en `web/src/components/admin/ui.tsx` y `web/src/styles/admin.css`; las pantallas nuevas deben armarse con ellos.

@@ -7,7 +7,7 @@ import {
   adminSyncConstruramaCallable,
   adminLigaContrasenaCallable,
   adminUpdateConcesionarioCallable,
-  enviarRestablecerContrasena,
+  enviarCorreoContrasena,
   ligaRestablecer,
   type CapacitacionAdmin,
 } from "../../lib/firebase";
@@ -292,7 +292,7 @@ export function TiendasPage() {
                     >
                       {t.usuarios.length === 0 ? "Invitar" : "Editar"}
                     </button>
-                    <Link to={`/admin/tiendas/${t.concesionarioId}`} className="adm-btn adm-btn--texto adm-btn--chico">
+                    <Link to={`/admin/solicitudes?tienda=${encodeURIComponent(t.concesionarioId)}`} className="adm-btn adm-btn--texto adm-btn--chico">
                       Ver solicitudes
                     </Link>
                   </span>
@@ -332,7 +332,7 @@ export function TiendasPage() {
                     >
                       {t.usuarios.length === 0 ? "Invitar" : "Editar"}
                     </button>
-                    <Link to={`/admin/tiendas/${t.concesionarioId}`} className="adm-btn adm-btn--texto adm-btn--chico">
+                    <Link to={`/admin/solicitudes?tienda=${encodeURIComponent(t.concesionarioId)}`} className="adm-btn adm-btn--texto adm-btn--chico">
                       Ver solicitudes
                     </Link>
                   </span>
@@ -472,9 +472,11 @@ type EstadoLiga =
   | { estado: "lista"; url: string; texto: string }
   | { estado: "error"; texto: string };
 
-/** Lo que Firebase responde al pedir el correo, en algo que el admin pueda usar. */
+/** Lo que Firebase (o Gmail) responde al pedir el correo, en algo que el admin pueda usar. */
 function mensajeErrorRestablecer(err: unknown): string {
   const code = (err as { code?: string })?.code;
+  // Gmail falló de forma pasajera: el backend ya lo explica.
+  if (code === "functions/unavailable" && err instanceof Error) return err.message;
   if (code === "auth/too-many-requests") {
     return "Se pidieron demasiados correos seguidos. Intenta de nuevo en unos minutos.";
   }
@@ -635,11 +637,18 @@ function EditarTiendaForm({
   async function enviarRestablecer(email: string) {
     setRestablecer((r) => ({ ...r, [email]: { ok: null, texto: "" } }));
     try {
-      await enviarRestablecerContrasena(email);
+      const r = await enviarCorreoContrasena(tienda.concesionarioId, email);
       const hora = new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-      setRestablecer((r) => ({
-        ...r,
-        [email]: { ok: true, texto: `Correo para restablecer la contraseña enviado (${hora}).` },
+      setRestablecer((x) => ({
+        ...x,
+        [email]: {
+          ok: true,
+          texto:
+            r.via === "paydesk"
+              ? `Correo enviado desde ${r.remitente} (${hora}). Su liga dura 24 horas.`
+              : `Correo enviado por Firebase (${hora}). Su liga vence en 1 hora.` +
+                (r.aviso ? ` No salió de la cuenta de Paydesk: ${r.aviso}` : ""),
+        },
       }));
     } catch (err) {
       setRestablecer((r) => ({ ...r, [email]: { ok: false, texto: mensajeErrorRestablecer(err) } }));
@@ -647,8 +656,9 @@ function EditarTiendaForm({
   }
 
   /**
-   * Para cuando el correo no llega (filtro del proveedor, spam): la misma
-   * liga que trae ese correo, copiada para mandarla por WhatsApp. Si el
+   * Para cuando el correo no llega (filtro del proveedor, spam): una liga
+   * de Paydesk de 24 horas (la del correo de Firebase vence en una), copiada
+   * para mandarla por WhatsApp. Si el
    * portapapeles no está disponible, la liga queda a la vista para copiarla
    * a mano.
    */
@@ -659,7 +669,7 @@ function EditarTiendaForm({
         concesionarioId: tienda.concesionarioId,
         email,
       });
-      const url = ligaRestablecer(data.oobCode);
+      const url = ligaRestablecer(data.liga);
       let copiada = false;
       try {
         await navigator.clipboard.writeText(url);
@@ -669,7 +679,7 @@ function EditarTiendaForm({
       }
       const partes = [
         copiada ? "Liga copiada." : "Copia esta liga.",
-        "Mándasela por WhatsApp: sirve una sola vez y vence en 1 hora.",
+        "Mándasela por WhatsApp: sirve una sola vez, vence en 24 horas, y deja sin efecto las ligas que hayas sacado antes para este correo.",
       ];
       if (data.cuentaRecreada) {
         partes.push("Su cuenta no existía (por eso no le llegaba el correo) y se volvió a crear.");
@@ -712,7 +722,7 @@ function EditarTiendaForm({
     const nuevosFallidos: string[] = [];
     await Promise.all(
       emails.map((email) =>
-        enviarRestablecerContrasena(email).catch(() => {
+        enviarCorreoContrasena(tienda.concesionarioId, email).catch(() => {
           nuevosFallidos.push(email);
         }),
       ),
