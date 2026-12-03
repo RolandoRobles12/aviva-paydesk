@@ -412,7 +412,7 @@ export function DealsTable({
    * de una solicitud con comprobante verificado. Omitir en la tienda.
    */
   onAvisoDesembolso?: (dealId: string) => void;
-  /** Vista del admin: una línea bajo el nombre del cliente (número de solicitud, cuánto lleva esperando). */
+  /** Una línea bajo el nombre del cliente: qué espera y desde cuándo (tienda), o número de solicitud y pendiente (admin). */
   notaCliente?: (deal: PayDeskDeal) => ReactNode;
 }) {
   const l = { ...DEFAULT_LABELS, ...labels };

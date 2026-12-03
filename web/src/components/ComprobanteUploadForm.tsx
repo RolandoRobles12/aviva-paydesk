@@ -28,7 +28,7 @@ export function ComprobanteUploadForm({
   rechazosAuto?: number;
   onUploaded: () => void;
   onCancel: () => void;
-  /** Defaults to the concesionario endpoint; the admin preview passes adminUploadComprobante instead. */
+  /** Por defecto, el endpoint de la tienda; la tienda de práctica pasa uno simulado. */
   onUpload?: typeof uploadComprobante;
 }) {
   const [files, setFiles] = useState<File[]>([]);

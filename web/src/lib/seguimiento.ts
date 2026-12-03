@@ -1,5 +1,5 @@
 import type { PayDeskDeal } from "../types/deal";
-import { enRevision, scopeOf, type RolloutMap } from "./dealScope";
+import { ETAPAS_ESPERANDO_COMPROBANTE, enRevision, scopeOf, type RolloutMap } from "./dealScope";
 
 /**
  * En qué está detenida una solicitud, visto desde Aviva: lo que permite dar
@@ -58,12 +58,6 @@ export const PENDIENTES: Array<{
     ayuda: "La tienda no ha subido la cotización.",
   },
 ];
-
-/**
- * Etapas de HubSpot (id interno de `dealstage`) en las que Aviva espera el
- * comprobante de entrega, se haya validado o no el código en Paydesk.
- */
-export const ETAPAS_ESPERANDO_COMPROBANTE = ["1341580184"];
 
 export function ventaConfirmada(deal: PayDeskDeal): string | null {
   return deal.disposicionPaydeskFecha || deal.disposicionCreditoFecha || null;

@@ -40,6 +40,11 @@
   --ambar: #a55a00;
   --ambar-suave: #fdf4e6;
 
+  /* Atrasado: un documento que lleva una semana o más sin subirse. Mismo
+     criterio que el ámbar: siempre con un texto que dice qué es. */
+  --rojo: #b3261e;
+  --rojo-suave: #fdecea;
+
   /* Side padding for the full-bleed shell. */
   --gutter: 2rem;
 
@@ -1358,6 +1363,21 @@ h3 {
   font-weight: 600;
 }
 
+/* Portal de la tienda: qué documento falta de cada cliente y desde cuándo. */
+.nota-espera {
+  font-weight: 500;
+}
+
+.nota-espera--atencion {
+  color: var(--ambar);
+  font-weight: 600;
+}
+
+.nota-espera--atrasada {
+  color: var(--rojo);
+  font-weight: 700;
+}
+
 /* Money and other figures that must line up down a column. */
 .deals-table .col-num {
   text-align: right;
@@ -1626,6 +1646,29 @@ h3 {
   font-size: 1.6rem;
   font-weight: 700;
   line-height: 1;
+}
+
+.callout-accion--atrasado {
+  color: var(--rojo);
+  background: var(--rojo-suave);
+  border-color: color-mix(in srgb, var(--rojo) 28%, transparent);
+}
+
+.callout-accion--atrasado:hover {
+  border-color: var(--rojo);
+}
+
+.callout-accion__detalle {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin-top: 0.3rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.callout-accion__detalle strong {
+  font-weight: 700;
 }
 
 .callout-accion__cta {

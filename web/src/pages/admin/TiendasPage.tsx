@@ -102,7 +102,8 @@ export function TiendasPage() {
     });
 
   const resumen = useMemo(() => {
-    const lista = tiendas ?? [];
+    // Las tiendas de prueba no cuentan en estas cifras.
+    const lista = (tiendas ?? []).filter((t) => !t.prueba);
     return {
       total: lista.length,
       sinUsuarios: lista.filter((t) => t.usuarios.length === 0).length,
@@ -283,6 +284,14 @@ export function TiendasPage() {
               <tr key={t.concesionarioId}>
                 <td>
                   <strong>{t.nombre}</strong>
+                  {t.prueba && (
+                    <>
+                      {" "}
+                      <Badge tono="neutro" title="Tienda de prueba: no cuenta en métricas, reportes ni pendientes">
+                        Prueba
+                      </Badge>
+                    </>
+                  )}
                   <div className="adm-field__ayuda adm-mono">{t.kiosco}</div>
                   <span className="adm-solo-movil adm-fila__acciones" style={{ marginLeft: 0, marginTop: "0.4rem" }}>
                     <button
@@ -616,6 +625,7 @@ function EditarTiendaForm({
   const [nuevoVendedor, setNuevoVendedor] = useState("");
   const esSuper = useEsSuperAdmin();
   const [rolloutDesde, setRolloutDesde] = useState(tienda.rolloutDesde ?? "");
+  const [prueba, setPrueba] = useState(tienda.prueba === true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [invitando, setInvitando] = useState(false);
@@ -805,6 +815,7 @@ function EditarTiendaForm({
         usuarios,
         vendedores,
         rolloutDesde: rolloutDesde || null,
+        prueba,
       });
       invitados = result.data.invitados;
       yaActivos = result.data.yaActivos;
@@ -993,6 +1004,24 @@ function EditarTiendaForm({
               disabled={!esSuper}
             />
           </Field>
+        </section>
+
+        <section className="adm-modal__seccion">
+          <label className={`adm-check${prueba ? " adm-check--on" : ""}`}>
+            <input
+              type="checkbox"
+              checked={prueba}
+              onChange={(e) => setPrueba(e.target.checked)}
+              disabled={!esSuper}
+            />
+            Tienda de prueba
+          </label>
+          <p className="adm-field__ayuda">
+            Para un kiosco de pruebas. Funciona igual que cualquier tienda, pero sus datos no cuentan en
+            Métricas, Reporte de vales, Uso del portal, Documentos por tienda ni en los pendientes de
+            Solicitudes e Inicio. Sus avisos de Slack salen marcados como PRUEBA.
+            {!esSuper && " Solo un super admin puede cambiarlo."}
+          </p>
         </section>
 
         {error && <Notice tono="error">{error}</Notice>}

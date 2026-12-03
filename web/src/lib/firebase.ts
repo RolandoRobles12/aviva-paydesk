@@ -366,6 +366,8 @@ export const adminUpdateConcesionarioCallable = httpsCallable<
     /** Lista completa de vendedores externos (solo consulta), u omitir para no tocarla. */
     vendedores?: string[];
     rolloutDesde?: string | null;
+    /** Tienda de prueba (solo super admin). */
+    prueba?: boolean;
   },
   {
     ok: true;
@@ -511,6 +513,8 @@ export interface TiendaSolicitudes {
   numero: string | null;
   /** Correos con acceso a la tienda: a quién buscar para dar seguimiento. */
   usuarios: string[];
+  /** Tienda de prueba: sus solicitudes no cuentan en los pendientes. */
+  prueba: boolean;
   rolloutDesde: string | null;
 }
 
@@ -683,6 +687,8 @@ export interface RevisionPendiente {
   tipo: "cotizacion" | "comprobante";
   cliente: string | null;
   tienda: string | null;
+  /** Es de una tienda de prueba. */
+  tiendaPrueba?: boolean;
   montoAprobado: number | null;
   revision: RevisionDocumento;
   verificacion: VerificacionDocumento | null;

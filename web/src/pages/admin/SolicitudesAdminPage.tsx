@@ -6,7 +6,7 @@ import {
   type OrigenDisposicion,
   type TiendaSolicitudes,
 } from "../../lib/firebase";
-import { adminUploadCotizacion, adminUploadComprobante } from "../../lib/uploads";
+import { adminUploadCotizacion } from "../../lib/uploads";
 import type { PayDeskDeal, VerificacionDocumento } from "../../types/deal";
 import type { FieldLabels } from "../../types/admin";
 import { setEtapas, type RolloutMap } from "../../lib/dealScope";
@@ -28,7 +28,6 @@ import { DealsTable } from "../../components/DealsTable";
 import { Paginacion, POR_PAGINA } from "../../components/Paginacion";
 import { Modal } from "../../components/Modal";
 import { CotizacionUploadForm } from "../../components/CotizacionUploadForm";
-import { ComprobanteUploadForm } from "../../components/ComprobanteUploadForm";
 import { AvisoDesembolsoForm } from "../../components/admin/AvisoDesembolsoForm";
 
 interface Datos {
@@ -39,7 +38,7 @@ interface Datos {
 }
 
 type ActiveModal =
-  | { type: "cotizacion" | "comprobante" | "avisoDesembolso"; dealId: string }
+  | { type: "cotizacion" | "avisoDesembolso"; dealId: string }
   | null;
 
 type Verificaciones = Record<
@@ -65,8 +64,9 @@ function esPeriodo(v: string | null): v is FiltroPeriodo {
  * lib/seguimiento.ts): al elegir uno, la lista sale de la que más lleva
  * esperando a la más reciente. Filtrada a una tienda, esta misma pantalla
  * es la vista de esa tienda (la liga "Ver solicitudes" de Tiendas llega
- * aquí), con lo mismo que puede hacer el admin ahí: abrir y corregir
- * documentos y reenviar el aviso de desembolso.
+ * aquí), con lo mismo que puede hacer el admin ahí: abrir documentos,
+ * corregir una cotización y reenviar el aviso de desembolso. El
+ * comprobante de entrega no: solo lo sube personal de la tienda.
  *
  * Los filtros viven en la URL, para que una liga (desde el Inicio, o
  * compartida con alguien del equipo) abra la lista exacta.
@@ -133,7 +133,13 @@ export function SolicitudesAdminPage() {
     [datos],
   );
 
-  // Todo menos el pendiente: es sobre lo que cuentan los chips.
+  const tiendasPrueba = useMemo(
+    () => new Set((datos?.tiendas ?? []).filter((t) => t.prueba).map((t) => t.concesionarioId)),
+    [datos],
+  );
+
+  // Todo menos el pendiente: es sobre lo que cuentan los chips. Las tiendas
+  // de prueba no cuentan, salvo que se elija esa tienda para revisarla.
   const base = useMemo(() => {
     if (!datos) return [];
     const { desde: d, hasta: h } = rangoDelPeriodo({
@@ -147,6 +153,7 @@ export function SolicitudesAdminPage() {
     const q = busqueda.trim().toLowerCase().replace(/^#/, "");
     return datos.deals.filter((deal) => {
       if (tienda && deal.concesionarioId !== tienda) return false;
+      if (!tienda && deal.concesionarioId && tiendasPrueba.has(deal.concesionarioId)) return false;
       if (
         q &&
         !(deal.cliente ?? "").toLowerCase().includes(q) &&
@@ -162,7 +169,7 @@ export function SolicitudesAdminPage() {
       }
       return true;
     });
-  }, [datos, tienda, busqueda, periodo, desde, hasta, nombres]);
+  }, [datos, tienda, busqueda, periodo, desde, hasta, nombres, tiendasPrueba]);
 
   const resumen = useMemo(() => resumenPendientes(base, rolloutPorTienda), [base, rolloutPorTienda]);
 
@@ -304,6 +311,7 @@ export function SolicitudesAdminPage() {
               <option key={t.concesionarioId} value={t.concesionarioId}>
                 {t.nombre}
                 {t.numero ? ` (${t.numero})` : ""}
+                {t.prueba ? " · prueba" : ""}
               </option>
             ))}
           </select>
@@ -370,6 +378,11 @@ export function SolicitudesAdminPage() {
                 ` La que más lleva esperando: ${textoDias(resumen[pendiente].masAntigua!)}.`}{" "}
             </>
           )}
+          {tiendaElegida?.prueba && (
+            <>
+              <strong>Tienda de prueba:</strong> sus solicitudes no cuentan en los pendientes ni en Inicio.{" "}
+            </>
+          )}
           {tiendaElegida && (
             <>
               {tiendaElegida.usuarios.length > 0
@@ -400,7 +413,6 @@ export function SolicitudesAdminPage() {
               sort={sort}
               onSort={handleSort}
               onUploadCotizacion={(dealId) => setActiveModal({ type: "cotizacion", dealId })}
-              onUploadComprobante={(dealId) => setActiveModal({ type: "comprobante", dealId })}
               onAvisoDesembolso={(dealId) => setActiveModal({ type: "avisoDesembolso", dealId })}
               notaCliente={(deal) => <NotaCliente deal={deal} rolloutPorTienda={rolloutPorTienda} />}
             />
@@ -416,19 +428,6 @@ export function SolicitudesAdminPage() {
             labels={datos.labels}
             reemplazo={Boolean(dealDelModal?.cotizacionPath || dealDelModal?.cotizacionUrl)}
             onUpload={adminUploadCotizacion}
-            onUploaded={() => trasSubir(activeModal.dealId)}
-            onCancel={() => setActiveModal(null)}
-          />
-        </Modal>
-      )}
-
-      {activeModal?.type === "comprobante" && (
-        <Modal onClose={() => setActiveModal(null)}>
-          <ComprobanteUploadForm
-            dealId={activeModal.dealId}
-            labels={datos.labels}
-            reemplazo={Boolean(dealDelModal?.comprobantePath || dealDelModal?.comprobanteUrl)}
-            onUpload={adminUploadComprobante}
             onUploaded={() => trasSubir(activeModal.dealId)}
             onCancel={() => setActiveModal(null)}
           />

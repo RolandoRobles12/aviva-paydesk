@@ -209,6 +209,11 @@ async function subirDocumento(
   // La verificación manual es la salida cuando la automática insiste en
   // rechazar un documento que la tienda cree bueno; no es un atajo para
   // saltársela desde el primer intento.
+  // El comprobante de entrega es lo que respalda el desembolso: solo lo
+  // sube personal de la tienda, nunca Aviva (riesgo operativo).
+  if (esAdmin && capturado.tipo === "comprobante") {
+    throw new Error("Un administrador no puede subir comprobantes de entrega.");
+  }
   if (solicitudManual && !esAdmin && rechazosPrevios < RECHAZOS_PARA_REVISION_MANUAL) {
     throw new RevisionManualNoDisponibleError(
       "Todavía no se puede pedir la verificación manual de este documento. Vuelve a subirlo.",
@@ -313,7 +318,7 @@ async function subirDocumento(
   await avisarListoParaDesembolso(
     dealId,
     capturado,
-    esAdmin ? { como: "admin" } : verificacion ? { como: "automatica" } : { como: "sin_verificacion" },
+    verificacion ? { como: "automatica" } : { como: "sin_verificacion" },
   );
   return { verificacion, enRevision: false };
 }
@@ -349,8 +354,6 @@ export function writeComprobante(
     file: UploadedFile;
     fechaEntrega: string;
     firmaClienteConfirmada: string;
-    /** Admin: se verifica y se registra, pero se aplica directo. */
-    esAdmin?: boolean;
     /** La tienda pidió que una persona lo revise (ver RECHAZOS_PARA_REVISION_MANUAL). */
     solicitudManual?: boolean;
   },
@@ -363,7 +366,7 @@ export function writeComprobante(
       fechaEntrega: params.fechaEntrega,
       firmaClienteConfirmada: params.firmaClienteConfirmada,
     },
-    params.esAdmin ?? false,
+    false,
     params.solicitudManual ?? false,
   );
 }

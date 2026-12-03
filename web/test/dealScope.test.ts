@@ -76,6 +76,14 @@ describe("requiereAccion", () => {
     expect(requiereAccion(d, rollout)).toBe(true);
   });
 
+  it("el comprobante se le pide hasta que hay venta", () => {
+    const conCotizacion = { cotizacionEstatus: "completado" as const, creditoLiberadoFecha: "2026-05-05" };
+    expect(requiereAccion(deal(conCotizacion), rollout)).toBe(false);
+    expect(requiereAccion(deal({ ...conCotizacion, disposicionPaydeskFecha: "2026-05-06" }), rollout)).toBe(true);
+    expect(requiereAccion(deal({ ...conCotizacion, disposicionCreditoFecha: "2026-05-06" }), rollout)).toBe(true);
+    expect(requiereAccion(deal({ ...conCotizacion, dealstage: "1341580184" }), rollout)).toBe(true);
+  });
+
   it("antes del arranque de la tienda no se le pide nada", () => {
     expect(requiereAccion(deal({ fechaSolicitud: "2025-12-01T00:00:00Z" }), rollout)).toBe(false);
   });

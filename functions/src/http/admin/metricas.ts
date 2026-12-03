@@ -3,6 +3,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { assertAdmin } from "../../auth/adminGuard";
 import { eventosDesde } from "../../firestore/eventosDocumentoRepository";
 import { calcularDocumentosPorTienda } from "../../metricas/calcular";
+import { esDePrueba, tiendasDePrueba } from "../../concesionario/prueba";
 
 /**
  * Documentos por tienda de los últimos `dias` días (7 a 365), para la
@@ -18,10 +19,12 @@ export const adminMetricas = onCall<{ dias?: number }>(
     const dias = Math.min(365, Math.max(7, Math.round(Number(request.data?.dias) || 90)));
     const desde = new Date(Date.now() - dias * 86_400_000);
 
-    const [eventos, tiendasSnap] = await Promise.all([
+    const [todos, tiendasSnap, prueba] = await Promise.all([
       eventosDesde(desde),
       getFirestore().collection("paydesk_concesionarios").select("nombre").get(),
+      tiendasDePrueba(),
     ]);
+    const eventos = todos.filter((e) => !esDePrueba(prueba, e.concesionarioId));
     const nombres = new Map(tiendasSnap.docs.map((d) => [d.id, (d.data().nombre as string) ?? d.id]));
 
     return { dias, ...calcularDocumentosPorTienda(eventos, nombres) };

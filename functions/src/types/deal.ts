@@ -176,6 +176,12 @@ export interface PayDeskConcesionario {
   usuarios: string[];
 
   /**
+   * Tienda de prueba (un kiosco de pruebas): opera igual, pero sus datos no
+   * cuentan en métricas ni reportes. Ver concesionario/prueba.ts.
+   */
+  prueba?: boolean;
+
+  /**
    * Vendedores de esta tienda, en minúsculas: personal que solo vende y
    * entra a dar seguimiento a los clientes aprobados (monto y etapa), sin
    * subir documentos ni usar la caja. Un correo que es vendedor no puede

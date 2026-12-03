@@ -80,15 +80,61 @@ export function enRevision(revision: PayDeskDeal["cotizacionRevision"]): boolean
   return revision?.estado === "pendiente" || revision?.estado === "aprobando";
 }
 
-/** True when the store still owes a cotización or comprobante AND the deal is in scope. */
-export function requiereAccion(deal: PayDeskDeal, rolloutPorTienda: RolloutMap): boolean {
-  if (desembolsada(deal)) return false;
-  if (scopeOf(deal, rolloutPorTienda) !== "activa") return false;
-  // Un documento en revisión ya no depende de la tienda: espera a Aviva.
-  return (
-    (deal.cotizacionEstatus === "pendiente" && !enRevision(deal.cotizacionRevision)) ||
-    (deal.comprobanteEntregaEstatus === "pendiente" && !enRevision(deal.comprobanteRevision))
+/**
+ * Etapas de HubSpot (id interno de `dealstage`) en las que Aviva espera el
+ * comprobante de entrega: la venta ya ocurrió aunque no se haya validado el
+ * código en Paydesk.
+ */
+export const ETAPAS_ESPERANDO_COMPROBANTE = ["1341580184"];
+
+/**
+ * La venta ya se hizo: la tienda validó el código, la disposición llegó de
+ * HubSpot (según el origen configurado), o el deal está en la etapa que
+ * espera el comprobante. Antes de eso no hay entrega que comprobar.
+ */
+export function ventaHecha(deal: PayDeskDeal): boolean {
+  return Boolean(
+    deal.disposicionPaydeskFecha ||
+      deal.disposicionCreditoFecha ||
+      (deal.dealstage && ETAPAS_ESPERANDO_COMPROBANTE.includes(deal.dealstage)),
   );
+}
+
+/**
+ * El documento que la tienda debe ahora, o null.
+ *
+ * - La cotización, desde que el crédito se aprueba.
+ * - El comprobante de entrega, **solo después de la venta** (`ventaHecha`).
+ *   Antes se pedía desde el principio, y "Te toca a ti" se llenaba de
+ *   clientes que ni siquiera habían comprado: algo que la tienda no podía
+ *   hacer, y que le enseñaba a ignorar la lista. Subirlo antes sigue
+ *   permitido; solo no se le reclama.
+ *
+ * Un documento en revisión espera a Aviva, no a la tienda. Lo desembolsado
+ * y lo anterior al arranque de la tienda no deben nada.
+ */
+export function documentoQueFalta(
+  deal: PayDeskDeal,
+  rolloutPorTienda: RolloutMap,
+): "cotizacion" | "comprobante" | null {
+  if (desembolsada(deal)) return null;
+  if (scopeOf(deal, rolloutPorTienda) !== "activa") return null;
+  if (deal.cotizacionEstatus === "pendiente" && !enRevision(deal.cotizacionRevision)) {
+    return "cotizacion";
+  }
+  if (
+    deal.comprobanteEntregaEstatus === "pendiente" &&
+    !enRevision(deal.comprobanteRevision) &&
+    ventaHecha(deal)
+  ) {
+    return "comprobante";
+  }
+  return null;
+}
+
+/** True when the store owes a document right now — see `documentoQueFalta`. */
+export function requiereAccion(deal: PayDeskDeal, rolloutPorTienda: RolloutMap): boolean {
+  return documentoQueFalta(deal, rolloutPorTienda) !== null;
 }
 
 /** Etapas por defecto: las siete base, en orden. Se usan hasta que llega la config del admin. */

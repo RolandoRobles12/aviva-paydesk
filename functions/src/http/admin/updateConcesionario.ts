@@ -18,6 +18,8 @@ interface UpdateRequest {
   vendedores?: string[];
   /** ISO date (YYYY-MM-DD), or null to fall back to the global rollout date. */
   rolloutDesde?: string | null;
+  /** Tienda de prueba: sus datos no cuentan en métricas ni reportes (concesionario/prueba.ts). */
+  prueba?: boolean;
 }
 
 /**
@@ -36,7 +38,7 @@ export const adminUpdateConcesionario = onCall<UpdateRequest>(
   { region: "us-central1" },
   async (request) => {
     const admin = assertAdmin(request);
-    const { concesionarioId, nombre, usuarios, vendedores, rolloutDesde } = request.data ?? {};
+    const { concesionarioId, nombre, usuarios, vendedores, rolloutDesde, prueba } = request.data ?? {};
 
     if (!concesionarioId) {
       throw new HttpsError("invalid-argument", "concesionarioId es requerido");
@@ -52,6 +54,7 @@ export const adminUpdateConcesionario = onCall<UpdateRequest>(
       usuarios?: string[];
       vendedores?: string[];
       rolloutDesde?: string | null;
+      prueba?: boolean;
     } = {};
 
     if (nombre !== undefined) {
@@ -115,6 +118,26 @@ export const adminUpdateConcesionario = onCall<UpdateRequest>(
         );
       }
       cambios.rolloutDesde = rolloutDesde;
+    }
+
+    if (prueba !== undefined) {
+      // Decide qué cuenta en las métricas: configuración, solo super admin.
+      // Mandarla igual a la que ya tiene no cuenta como cambio.
+      if (typeof prueba !== "boolean") {
+        throw new HttpsError("invalid-argument", "prueba debe ser true o false.");
+      }
+      if (prueba !== (concesionario.prueba === true)) {
+        if (admin.rol !== "super") {
+          throw new HttpsError(
+            "permission-denied",
+            "Solo un super administrador puede marcar o desmarcar una tienda de prueba.",
+          );
+        }
+        cambios.prueba = prueba;
+        logger.info(
+          `adminUpdateConcesionario: ${concesionarioId} ${prueba ? "marcada" : "desmarcada"} como tienda de prueba por ${admin.email ?? admin.uid}`,
+        );
+      }
     }
 
     if (Object.keys(cambios).length === 0) {

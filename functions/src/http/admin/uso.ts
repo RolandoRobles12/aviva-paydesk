@@ -11,11 +11,11 @@ import {
   lotesDeSesion,
   lotesDesde,
   setUsoConfig,
-  type LoteDoc,
 } from "../../firestore/usoRepository";
 import { calcularUso, momentosDeSesion, puntosDePantalla } from "../../uso/calcular";
 import { DISPOSITIVOS, type Dispositivo, type Perfil } from "../../uso/eventos";
 import { DIAS_GRABAR_PERSONA } from "../../uso/grabacion";
+import { actividadDePrueba, tiendasDePrueba } from "../../concesionario/prueba";
 
 const PERIODOS = [1, 7, 30, 90];
 const DIA_MS = 86_400_000;
@@ -32,10 +32,18 @@ interface Filtro {
   perfil?: Perfil;
 }
 
-function filtrar(lotes: LoteDoc[], f: Filtro): LoteDoc[] {
+/**
+ * Lo de las tiendas de prueba no cuenta, salvo que se pida esa tienda:
+ * así se puede revisar cómo se usó al probar.
+ */
+function filtrar<T extends { tiendas: string[]; perfil: Perfil }>(
+  lotes: T[],
+  f: Filtro,
+  prueba: Set<string>,
+): T[] {
   return lotes.filter(
     (l) =>
-      (!f.tienda || l.tiendas.includes(f.tienda)) &&
+      (f.tienda ? l.tiendas.includes(f.tienda) : !actividadDePrueba(prueba, l.tiendas)) &&
       (!f.perfil || l.perfil === f.perfil),
   );
 }
@@ -52,8 +60,8 @@ export const adminUsoResumen = onCall<Filtro>(
     assertAdmin(request);
     const dias = periodo(request.data?.dias);
     const desde = new Date(Date.now() - dias * DIA_MS);
-    const [lotes, tiendas] = await Promise.all([lotesDesde(desde), nombresDeTiendas()]);
-    const resumen = calcularUso(filtrar(lotes, request.data ?? {}));
+    const [lotes, tiendas, prueba] = await Promise.all([lotesDesde(desde), nombresDeTiendas(), tiendasDePrueba()]);
+    const resumen = calcularUso(filtrar(lotes, request.data ?? {}, prueba));
     return { dias, desde: desde.toISOString(), tiendas, ...resumen };
   },
 );
@@ -73,13 +81,14 @@ export const adminUsoMapa = onCall<Filtro & { pantalla?: string; dispositivo?: D
     if (!pantalla) throw new HttpsError("invalid-argument", "Falta la pantalla.");
     const dias = periodo(request.data?.dias);
     const desde = new Date(Date.now() - dias * DIA_MS);
-    const [lotes, fondo] = await Promise.all([
+    const [lotes, fondo, prueba] = await Promise.all([
       lotesDesde(desde),
       // El fondo puede ser de antes del periodo: una pantalla de hace meses
       // sirve mientras no haya una más reciente.
       fragmentoDePantalla(pantalla, dispositivo, new Date(Date.now() - 365 * DIA_MS)),
+      tiendasDePrueba(),
     ]);
-    const puntos = puntosDePantalla(filtrar(lotes, request.data ?? {}), pantalla, dispositivo);
+    const puntos = puntosDePantalla(filtrar(lotes, request.data ?? {}, prueba), pantalla, dispositivo);
     return { pantalla, dispositivo, puntos, fondo };
   },
 );
@@ -92,16 +101,22 @@ export const adminListGrabaciones = onCall<Filtro & { email?: string }>(
     const dias = periodo(request.data?.dias);
     const desde = new Date(Date.now() - dias * DIA_MS);
     const email = request.data?.email?.trim().toLowerCase();
-    const [lista, tiendas] = await Promise.all([listarGrabaciones(desde, 500), nombresDeTiendas()]);
+    const [lista, tiendas, prueba] = await Promise.all([
+      listarGrabaciones(desde, 500),
+      nombresDeTiendas(),
+      tiendasDePrueba(),
+    ]);
     return {
       tiendas,
-      grabaciones: lista
-        .filter(
-          (g) =>
-            (!email || g.email === email) &&
-            (!request.data?.tienda || g.tiendas.includes(request.data.tienda)) &&
-            (!request.data?.perfil || g.perfil === request.data.perfil),
-        )
+      // Buscando a una persona por correo se ve todo lo suyo, aunque sea de prueba.
+      grabaciones: (email
+        ? lista.filter(
+            (g) =>
+              g.email === email &&
+              (!request.data?.tienda || g.tiendas.includes(request.data.tienda)) &&
+              (!request.data?.perfil || g.perfil === request.data.perfil),
+          )
+        : filtrar(lista, request.data ?? {}, prueba))
         .map((g) => ({
           sesionId: g.sesionId,
           email: g.email,

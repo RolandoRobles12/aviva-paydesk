@@ -102,7 +102,7 @@ describe("aviso de listo para desembolso", () => {
 
   it("sin liga a HubSpot sale igual, sin botón y con el ID del deal", () => {
     const m = construirMensaje(
-      { evento: "comprobante_listo_desembolso", dealId: "9", fechaEntrega: null, verificadoPor: { como: "admin" } },
+      { evento: "comprobante_listo_desembolso", dealId: "9", fechaEntrega: null, verificadoPor: { como: "automatica" } },
       ctxDeal,
       "u",
       null,
@@ -193,5 +193,27 @@ describe("destinos de Slack", () => {
   it("rechaza un canal o usuario con formato inválido", () => {
     expect(() => validarDestino({ id: "1", tipo: "canal", valor: "no es canal", eventos: [] })).toThrow();
     expect(() => validarDestino({ id: "1", tipo: "usuario", valor: "ana", eventos: [] })).toThrow();
+  });
+});
+
+describe("tienda de prueba", () => {
+  it("el aviso sale, pero marcado, y el de desembolso dice que no se desembolse", () => {
+    const m = construirMensaje(
+      { evento: "comprobante_listo_desembolso", dealId: "9", fechaEntrega: null, verificadoPor: { como: "automatica" } },
+      { cliente: "Prueba", tienda: "Kiosco test", prueba: true },
+      "u",
+      null,
+    );
+    expect(m.texto.startsWith("[PRUEBA]")).toBe(true);
+    expect(JSON.stringify(m.blocks[0])).toContain("No desembolsar");
+  });
+
+  it("una tienda real no cambia", () => {
+    const m = construirMensaje(
+      { evento: "documento_rechazado", dealId: "9", tipo: "cotizacion", motivo: "x" },
+      { cliente: "A", tienda: "B" },
+      "u",
+    );
+    expect(m.texto).not.toContain("PRUEBA");
   });
 });

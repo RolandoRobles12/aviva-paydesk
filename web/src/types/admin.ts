@@ -11,6 +11,8 @@ export interface AdminConcesionario {
   vendedores: string[];
   /** Per-store rollout cutoff (ISO date), or null to follow the global one. */
   rolloutDesde: string | null;
+  /** Tienda de prueba: opera igual, pero no cuenta en métricas, reportes ni pendientes. */
+  prueba?: boolean;
 }
 
 /** Logical field name → HubSpot internal property name. */

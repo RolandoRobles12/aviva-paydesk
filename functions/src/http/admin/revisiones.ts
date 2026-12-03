@@ -29,6 +29,7 @@ export const adminListRevisiones = onCall({ region: "us-central1" }, async (requ
   const ids = [...new Set(items.map((i) => i.deal.concesionarioId).filter((v): v is string => !!v))];
   const tiendas = ids.length ? await getConcesionariosByIds(ids) : [];
   const nombre = new Map(tiendas.map((t) => [t.concesionarioId, t.nombre]));
+  const deprueba = new Set(tiendas.filter((t) => t.prueba === true).map((t) => t.concesionarioId));
   const verificaciones = await getVerificacionesDeDeals(items.map((i) => i.deal.dealId));
 
   return {
@@ -38,6 +39,7 @@ export const adminListRevisiones = onCall({ region: "us-central1" }, async (requ
         tipo,
         cliente: deal.cliente,
         tienda: (deal.concesionarioId && nombre.get(deal.concesionarioId)) ?? deal.kiosco,
+        tiendaPrueba: Boolean(deal.concesionarioId && deprueba.has(deal.concesionarioId)),
         montoAprobado: deal.montoAprobado,
         revision: tipo === "cotizacion" ? deal.cotizacionRevision! : deal.comprobanteRevision!,
         verificacion: verificaciones.get(`${deal.dealId}_${tipo}`)?.verificacion ?? null,

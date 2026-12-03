@@ -12,6 +12,7 @@ import {
   setCancelStages,
 } from "../../firestore/cancelStagesRepository";
 import { calcularReporteVales } from "../../vale/reporte";
+import { esDePrueba, tiendasDePrueba } from "../../concesionario/prueba";
 
 /**
  * El reporte de vales: qué tanto del crédito liberado se está ejerciendo,
@@ -32,10 +33,12 @@ import { calcularReporteVales } from "../../vale/reporte";
 export const adminValeReporte = onCall({ region: "us-central1" }, async (request) => {
   assertAdmin(request);
 
-  const [vales, concesionarios] = await Promise.all([
+  const [todos, concesionarios, prueba] = await Promise.all([
     listarVales(),
     listConcesionarios(),
+    tiendasDePrueba(),
   ]);
+  const vales = todos.filter((v) => !esDePrueba(prueba, v.concesionarioId));
 
   const nombrePorTienda = new Map(
     concesionarios.map((c) => [c.concesionarioId, c.nombre]),
@@ -58,7 +61,8 @@ export const adminValeIntentos = onCall<{ limite?: number }>(
   async (request) => {
     assertAdmin(request);
     const limite = Math.min(Math.max(Number(request.data?.limite) || 100, 1), 500);
-    return { intentos: await listarIntentosFallidos(limite) };
+    const [intentos, prueba] = await Promise.all([listarIntentosFallidos(limite), tiendasDePrueba()]);
+    return { intentos: intentos.filter((i) => !esDePrueba(prueba, i.concesionarioId)) };
   },
 );
 
