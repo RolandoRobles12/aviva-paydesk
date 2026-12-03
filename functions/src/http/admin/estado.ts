@@ -6,6 +6,7 @@ import { getNotificacionesConfigFresh } from "../../firestore/notificacionesRepo
 import { getOcrConfigFresh } from "../../firestore/ocrConfigRepository";
 import { getDealsConRevisionPendiente } from "../../firestore/dealsRepository";
 import { camposSinMapear } from "../../programadas/revisionDiaria";
+import { getRemitente } from "../../firestore/correoRepository";
 
 /**
  * Lo que un super admin necesita para saber si Paydesk está sano, en un
@@ -15,13 +16,14 @@ import { camposSinMapear } from "../../programadas/revisionDiaria";
 export const adminEstadoSistema = onCall({ region: "us-central1" }, async (request) => {
   assertSuperAdmin(request);
 
-  const [diccionario, sync, notif, ocr, cot, comp] = await Promise.all([
+  const [diccionario, sync, notif, ocr, cot, comp, remitente] = await Promise.all([
     getFieldDictionaryFresh(),
     getSyncEstado(),
     getNotificacionesConfigFresh(),
     getOcrConfigFresh(),
     getDealsConRevisionPendiente("cotizacion"),
     getDealsConRevisionPendiente("comprobante"),
+    getRemitente(),
   ]);
 
   const subidas = [
@@ -43,5 +45,6 @@ export const adminEstadoSistema = onCall({ region: "us-central1" }, async (reque
       recordatorioHoras: notif.recordatorioHoras,
     },
     verificacion: ocr,
+    correo: remitente ? { email: remitente.email, error: remitente.error } : null,
   };
 });

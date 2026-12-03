@@ -2,6 +2,10 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions/v2";
 import { getAuth } from "firebase-admin/auth";
 import { exigirAppCheck } from "../auth/appCheck";
+import { limitar } from "../auth/rateLimit";
+import { getRemitente } from "../firestore/correoRepository";
+import { enviarCorreoContrasena } from "../correo/enviar";
+import { yaTieneContrasena } from "../concesionario/userSync";
 import {
   MENSAJE_LIGA,
   estadoLiga,
@@ -88,5 +92,58 @@ export const crearContrasenaConLiga = onCall<{ liga?: string; password?: string 
 
     logger.info(`crearContrasenaConLiga: ${tomada.liga.email} guardó su contraseña`);
     return { ok: true as const, email: tomada.liga.email };
+  },
+);
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * "¿Olvidaste tu contraseña?" en la pantalla de entrar.
+ *
+ * Con una cuenta de Google conectada en /admin/correo, manda desde ahí una
+ * liga de Paydesk de 24 horas y responde `via: "paydesk"`. Sin cuenta
+ * conectada (o con su permiso roto) responde `via: "firebase"` y la
+ * pantalla manda el correo de Firebase, como antes.
+ *
+ * La respuesta es la misma exista o no la cuenta: si no, esto serviría
+ * para averiguar qué correos tienen acceso. Solo se manda a cuentas con
+ * acceso a alguna tienda (los admins entran con Google, sin contraseña).
+ * Límite por correo, para que nadie le llene el buzón a otra persona.
+ */
+export const pedirLigaContrasena = onCall<{ email?: string }>(
+  { region: "us-central1", secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN"] },
+  async (request) => {
+    exigirAppCheck(request);
+    const email = typeof request.data?.email === "string" ? request.data.email.trim().toLowerCase() : "";
+    if (!EMAIL_RE.test(email) || email.length > 254) {
+      throw new HttpsError("invalid-argument", "Escribe un correo válido.");
+    }
+
+    const remitente = await getRemitente();
+    if (!remitente || remitente.error) return { via: "firebase" as const };
+
+    await limitar("recuperar_contrasena", email, { max: 5, ventanaSeg: 3600 });
+
+    let user;
+    try {
+      user = await getAuth().getUserByEmail(email);
+    } catch (err) {
+      if ((err as { code?: string }).code === "auth/user-not-found") return { via: "paydesk" as const };
+      throw err;
+    }
+    const lleno = (v: unknown) => Array.isArray(v) && v.length > 0;
+    const claims = user.customClaims ?? {};
+    if (!lleno(claims.concesionarioIds) && !lleno(claims.vendedorIds)) return { via: "paydesk" as const };
+
+    const r = await enviarCorreoContrasena({
+      uid: user.uid,
+      email,
+      tieneContrasena: yaTieneContrasena(user),
+      creadaPor: "la persona (¿Olvidaste tu contraseña?)",
+    });
+    // Si falla, la respuesta no cambia (diría que la cuenta existe); queda
+    // en los logs y, si es el permiso, en Slack.
+    if (!r.ok) logger.warn(`pedirLigaContrasena: no salió a ${email}: ${r.mensaje}`);
+    return { via: "paydesk" as const };
   },
 );

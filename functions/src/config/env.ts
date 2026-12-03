@@ -26,6 +26,17 @@ export const env = {
   get slackBotToken(): string {
     return required("SLACK_BOT_TOKEN");
   },
+  /**
+   * Cliente de OAuth de Google (tipo "Aplicación web") con el que un super
+   * admin conecta la cuenta que manda los correos de Paydesk (correo/google.ts).
+   * El ID no es secreto; el secreto del cliente sí.
+   */
+  get googleOauthClientId(): string {
+    return required("GOOGLE_OAUTH_CLIENT_ID");
+  },
+  get googleOauthClientSecret(): string {
+    return required("GOOGLE_OAUTH_CLIENT_SECRET");
+  },
   /** Llave de la API de Claude, para la verificación de documentos (ocr/analizar.ts). */
   get anthropicApiKey(): string {
     return required("ANTHROPIC_API_KEY");

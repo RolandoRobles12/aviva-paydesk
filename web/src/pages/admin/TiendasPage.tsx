@@ -7,7 +7,7 @@ import {
   adminSyncConstruramaCallable,
   adminLigaContrasenaCallable,
   adminUpdateConcesionarioCallable,
-  enviarRestablecerContrasena,
+  enviarCorreoContrasena,
   ligaRestablecer,
   type CapacitacionAdmin,
 } from "../../lib/firebase";
@@ -472,9 +472,11 @@ type EstadoLiga =
   | { estado: "lista"; url: string; texto: string }
   | { estado: "error"; texto: string };
 
-/** Lo que Firebase responde al pedir el correo, en algo que el admin pueda usar. */
+/** Lo que Firebase (o Gmail) responde al pedir el correo, en algo que el admin pueda usar. */
 function mensajeErrorRestablecer(err: unknown): string {
   const code = (err as { code?: string })?.code;
+  // Gmail falló de forma pasajera: el backend ya lo explica.
+  if (code === "functions/unavailable" && err instanceof Error) return err.message;
   if (code === "auth/too-many-requests") {
     return "Se pidieron demasiados correos seguidos. Intenta de nuevo en unos minutos.";
   }
@@ -635,11 +637,18 @@ function EditarTiendaForm({
   async function enviarRestablecer(email: string) {
     setRestablecer((r) => ({ ...r, [email]: { ok: null, texto: "" } }));
     try {
-      await enviarRestablecerContrasena(email);
+      const r = await enviarCorreoContrasena(tienda.concesionarioId, email);
       const hora = new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-      setRestablecer((r) => ({
-        ...r,
-        [email]: { ok: true, texto: `Correo para restablecer la contraseña enviado (${hora}).` },
+      setRestablecer((x) => ({
+        ...x,
+        [email]: {
+          ok: true,
+          texto:
+            r.via === "paydesk"
+              ? `Correo enviado desde ${r.remitente} (${hora}). Su liga dura 24 horas.`
+              : `Correo enviado por Firebase (${hora}). Su liga vence en 1 hora.` +
+                (r.aviso ? ` No salió de la cuenta de Paydesk: ${r.aviso}` : ""),
+        },
       }));
     } catch (err) {
       setRestablecer((r) => ({ ...r, [email]: { ok: false, texto: mensajeErrorRestablecer(err) } }));
@@ -713,7 +722,7 @@ function EditarTiendaForm({
     const nuevosFallidos: string[] = [];
     await Promise.all(
       emails.map((email) =>
-        enviarRestablecerContrasena(email).catch(() => {
+        enviarCorreoContrasena(tienda.concesionarioId, email).catch(() => {
           nuevosFallidos.push(email);
         }),
       ),

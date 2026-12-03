@@ -45,6 +45,20 @@ function problemasDelSistema(e: EstadoSistema): Problema[] {
       to: "/admin/notificaciones",
     });
   }
+  if (!e.correo) {
+    p.push({
+      texto:
+        "Las invitaciones salen del correo de Firebase: su liga vence en 1 hora y a algunas tiendas no les llega.",
+      accion: "Conectar una cuenta de Google",
+      to: "/admin/correo",
+    });
+  } else if (e.correo.error) {
+    p.push({
+      texto: `Los correos no están saliendo de ${e.correo.email}: ${e.correo.error}`,
+      accion: "Reconectar",
+      to: "/admin/correo",
+    });
+  }
   if (e.verificacion.modo === "apagado") {
     p.push({
       texto: "La verificación de documentos está apagada: todo se acepta sin revisar.",

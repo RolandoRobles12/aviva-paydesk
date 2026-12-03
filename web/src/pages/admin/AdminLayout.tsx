@@ -31,6 +31,7 @@ const DIA_A_DIA: ItemMenu[] = [
 const CONFIGURACION: ItemMenu[] = [
   { to: "/admin/ocr", label: "Verificación de documentos" },
   { to: "/admin/notificaciones", label: "Avisos en Slack" },
+  { to: "/admin/correo", label: "Correo de Paydesk" },
   { to: "/admin/etapas", label: "Etapas del crédito" },
   {
     to: "/admin/diccionario",

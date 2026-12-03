@@ -33,6 +33,7 @@ import { RevisionPage } from "./pages/admin/RevisionPage";
 import { BitacoraPage } from "./pages/admin/BitacoraPage";
 import { EstadoPage } from "./pages/admin/EstadoPage";
 import { NotificacionesPage } from "./pages/admin/NotificacionesPage";
+import { CorreoPage } from "./pages/admin/CorreoPage";
 import { OcrPage } from "./pages/admin/OcrPage";
 import { EtapasPage } from "./pages/admin/EtapasPage";
 import { EtapaFechasPage } from "./pages/admin/EtapaFechasPage";
@@ -157,6 +158,7 @@ export function App() {
         {/* Configuración: solo super admins */}
         <Route path="ocr" element={soloSuper(<OcrPage />)} />
         <Route path="notificaciones" element={soloSuper(<NotificacionesPage />)} />
+        <Route path="correo" element={soloSuper(<CorreoPage />)} />
         <Route path="etapas" element={soloSuper(<EtapasPage />)} />
         <Route path="diccionario" element={soloSuper(<DiccionarioPage />)} />
         <Route path="etapas-fecha" element={soloSuper(<EtapaFechasPage />)} />

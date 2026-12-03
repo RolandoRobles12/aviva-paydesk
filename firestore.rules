@@ -117,6 +117,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // El permiso de Google de la cuenta que manda los correos, cifrado.
+    // Solo lo leen las funciones (firestore/correoRepository.ts).
+    match /paydesk_correo_token/{id} {
+      allow read, write: if false;
+    }
+
     // Uso del portal: lotes de eventos (pantallas, toques, errores, pasos)
     // y grabaciones de sesión con sus pedazos. Entran por
     // registrarInteracciones / subirGrabacion, que toman la identidad del
