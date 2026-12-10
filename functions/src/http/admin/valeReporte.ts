@@ -11,7 +11,9 @@ import {
   getCancelStagesDefaults,
   setCancelStages,
 } from "../../firestore/cancelStagesRepository";
-import { calcularReporteVales } from "../../vale/reporte";
+import { calcularReporteVales, soloDePaydesk } from "../../vale/reporte";
+import { dealsCollection } from "../../firestore/dealsRepository";
+import { getRolloutFresh, resolveRolloutForStore } from "../../firestore/rolloutRepository";
 import { esDePrueba, tiendasDePrueba } from "../../concesionario/prueba";
 
 /**
@@ -29,22 +31,36 @@ import { esDePrueba, tiendasDePrueba } from "../../concesionario/prueba";
  * Paydesk, porque el monto de la venta confirmado en caja no se escribe a
  * HubSpot (escribirlo pisaría el monto de la cotización, que significa
  * otra cosa).
+ *
+ * Solo cuenta vales de créditos aprobados desde que su tienda empezó a
+ * usar Paydesk (ver `soloDePaydesk`); `anteriores` dice cuántos se dejaron
+ * fuera.
  */
 export const adminValeReporte = onCall({ region: "us-central1" }, async (request) => {
   assertAdmin(request);
 
-  const [todos, concesionarios, prueba] = await Promise.all([
+  const [todos, concesionarios, prueba, dealsSnap, rollout] = await Promise.all([
     listarVales(),
     listConcesionarios(),
     tiendasDePrueba(),
+    dealsCollection().select("fechaSolicitud").get(),
+    getRolloutFresh(),
   ]);
-  const vales = todos.filter((v) => !esDePrueba(prueba, v.concesionarioId));
+  const reales = todos.filter((v) => !esDePrueba(prueba, v.concesionarioId));
+
+  const fechaSolicitudPorDeal = new Map(
+    dealsSnap.docs.map((d) => [d.id, (d.get("fechaSolicitud") as string | null | undefined) ?? null]),
+  );
+  const arranquePorTienda = new Map(
+    concesionarios.map((c) => [c.concesionarioId, resolveRolloutForStore(rollout, c.rolloutDesde)]),
+  );
+  const { vales, anteriores } = soloDePaydesk(reales, fechaSolicitudPorDeal, arranquePorTienda);
 
   const nombrePorTienda = new Map(
     concesionarios.map((c) => [c.concesionarioId, c.nombre]),
   );
 
-  return calcularReporteVales(vales, nombrePorTienda);
+  return { ...calcularReporteVales(vales, nombrePorTienda), anteriores };
 });
 
 /**

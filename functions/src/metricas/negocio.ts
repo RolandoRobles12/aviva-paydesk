@@ -1,4 +1,5 @@
 import { mediana } from "./calcular";
+import { esDePaydesk } from "./arranque";
 
 /**
  * Métricas del negocio (/admin/metricas): lo que Paydesk le cambia al
@@ -215,12 +216,9 @@ class Indice {
     }
   }
 
-  /** Misma regla que la tienda (web/src/lib/dealScope.ts): sin arranque, todo es histórico. */
+  /** Ver metricas/arranque.ts: sin arranque, todo es histórico. */
   esDePaydesk(d: DealNegocio): boolean {
-    const arranque = this.tiendas.get(d.concesionarioId ?? "")?.rolloutDesde ?? null;
-    if (!arranque) return false;
-    if (!d.fechaSolicitud) return true;
-    return d.fechaSolicitud.slice(0, 10) >= arranque;
+    return esDePaydesk(d.fechaSolicitud, this.tiendas.get(d.concesionarioId ?? "")?.rolloutDesde ?? null);
   }
 
   monto(d: DealNegocio): number {

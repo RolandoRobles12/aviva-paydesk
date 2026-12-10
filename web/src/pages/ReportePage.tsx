@@ -14,23 +14,30 @@ export function ReportePage() {
   const { deals, dealsFiltrados, rolloutPorTienda, concesionarios, filtros, setFiltros } =
     useConcesionario();
 
-  // Pending counts skip historical deals: a sale that closed before its
-  // store started on Paydesk has no document left to upload, so counting
-  // it would report work that doesn't exist.
-  const resumen = useMemo(() => {
-    const activos = dealsFiltrados.filter(
-      (d) => scopeOf(d, rolloutPorTienda) === "activa",
-    );
-    return {
-      pendientesCotizacion: activos.filter(
-        (d) => d.cotizacionEstatus === "pendiente",
-      ).length,
-      pendientesComprobante: activos.filter(
-        (d) => d.comprobanteEntregaEstatus === "pendiente",
-      ).length,
-      montoTotal: dealsFiltrados.reduce((s, d) => s + (d.montoAprobado ?? 0), 0),
-    };
-  }, [dealsFiltrados, rolloutPorTienda]);
+  // Solo créditos aprobados desde que su tienda empezó a usar Paydesk:
+  // los anteriores se vendieron fuera, nunca tuvieron cotización ni
+  // comprobante que subir, y hundían el embudo con etapas "incompletas"
+  // que no se podían completar. Si la tienda pide verlos ("Anteriores"),
+  // se le enseñan: es lo que eligió.
+  const soloAnteriores = filtros.estado === "historicas";
+  const { delReporte, anteriores } = useMemo(() => {
+    if (soloAnteriores) return { delReporte: dealsFiltrados, anteriores: 0 };
+    const activos = dealsFiltrados.filter((d) => scopeOf(d, rolloutPorTienda) === "activa");
+    return { delReporte: activos, anteriores: dealsFiltrados.length - activos.length };
+  }, [dealsFiltrados, rolloutPorTienda, soloAnteriores]);
+
+  const resumen = useMemo(
+    () => ({
+      pendientesCotizacion: soloAnteriores
+        ? 0
+        : delReporte.filter((d) => d.cotizacionEstatus === "pendiente").length,
+      pendientesComprobante: soloAnteriores
+        ? 0
+        : delReporte.filter((d) => d.comprobanteEntregaEstatus === "pendiente").length,
+      montoTotal: delReporte.reduce((s, d) => s + (d.montoAprobado ?? 0), 0),
+    }),
+    [delReporte, soloAnteriores],
+  );
 
   return (
     <>
@@ -54,7 +61,7 @@ export function ReportePage() {
         stats={[
           {
             label: "Solicitudes",
-            value: dealsFiltrados.length.toLocaleString("es-MX"),
+            value: delReporte.length.toLocaleString("es-MX"),
           },
           {
             label: "Cotización por subir",
@@ -77,7 +84,15 @@ export function ReportePage() {
         ]}
       />
 
-      {dealsFiltrados.length === 0 ? (
+      {anteriores > 0 && (
+        <p className="concesionario-page__subtitle">
+          No cuentan {anteriores.toLocaleString("es-MX")}{" "}
+          {anteriores === 1 ? "solicitud aprobada" : "solicitudes aprobadas"} antes de
+          que tu tienda empezara a usar Paydesk. Para verlas, elige “Anteriores”.
+        </p>
+      )}
+
+      {delReporte.length === 0 ? (
         <div className="empty-state">
           <span className="empty-state__icon" aria-hidden>
             📊
@@ -89,7 +104,7 @@ export function ReportePage() {
           </p>
         </div>
       ) : (
-        <DealsSummary deals={dealsFiltrados} />
+        <DealsSummary deals={delReporte} />
       )}
     </>
   );

@@ -62,6 +62,8 @@ export interface ValeReporte {
     /** Vales que vencieron o se cancelaron sin usarse — crédito liberado que nadie gastó. */
     nuncaGastado: number;
   };
+  /** Vales de créditos aprobados antes del arranque de su tienda, que no cuentan arriba. */
+  anteriores?: number;
   porTienda: Array<{
     concesionarioId: string;
     tienda: string;
