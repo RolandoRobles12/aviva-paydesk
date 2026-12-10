@@ -1,5 +1,6 @@
 import type { PayDeskVale } from "../types/vale";
 import { valeVencido } from "./validar";
+import { esDePaydesk } from "../metricas/arranque";
 
 export type EstadoReporte = "vigente" | "utilizado" | "vencido" | "cancelado";
 
@@ -12,6 +13,28 @@ export function estadoParaReporte(vale: PayDeskVale, ahora = Date.now()): Estado
   if (vale.estado === "utilizado") return "utilizado";
   if (vale.estado === "cancelado") return "cancelado";
   return valeVencido(vale, ahora) ? "vencido" : "vigente";
+}
+
+/**
+ * Quita del reporte los vales de créditos aprobados antes de que su tienda
+ * empezara a usar Paydesk. Esos vales se emiten igual, pero su venta ya se
+ * había cerrado fuera de Paydesk y nadie los iba a escanear: dejarlos
+ * inflaría "nunca gastado" y "vencieron sin usarse" con crédito que sí se
+ * usó. Si alguno sí se validó en caja, se queda: eso fue uso real.
+ * Un vale cuyo deal no aparece se queda (mejor contarlo que esconderlo).
+ */
+export function soloDePaydesk<V extends Pick<PayDeskVale, "dealId" | "concesionarioId" | "estado">>(
+  vales: V[],
+  fechaSolicitudPorDeal: Map<string, string | null>,
+  arranquePorTienda: Map<string, string | null>,
+): { vales: V[]; anteriores: number } {
+  const quedan = vales.filter(
+    (v) =>
+      v.estado === "utilizado" ||
+      !fechaSolicitudPorDeal.has(v.dealId) ||
+      esDePaydesk(fechaSolicitudPorDeal.get(v.dealId), arranquePorTienda.get(v.concesionarioId) ?? null),
+  );
+  return { vales: quedan, anteriores: vales.length - quedan.length };
 }
 
 export interface FilaTiendaReporte {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcularReporteVales } from "../src/vale/reporte";
+import { calcularReporteVales, soloDePaydesk } from "../src/vale/reporte";
 import type { PayDeskVale } from "../src/types/vale";
 
 const AHORA = Date.parse("2026-11-26T12:00:00Z");
@@ -56,5 +56,45 @@ describe("calcularReporteVales: crédito nunca gastado", () => {
     expect(r.montos.nuncaGastado).toBe(5000);
     expect(r.sinUsar).toEqual({ nuncaLeidos: 1, leidosSinUsar: 1 });
     expect(r.porTienda[0].montoNuncaGastado).toBe(5000);
+  });
+});
+
+describe("soloDePaydesk: vales de créditos anteriores al arranque", () => {
+  const fechas = new Map<string, string | null>([
+    ["viejo", "2026-09-30T18:00:00Z"],
+    ["nuevo", "2026-10-01T09:00:00Z"],
+    ["sinFecha", null],
+  ]);
+  const arranque = new Map<string, string | null>([["t1", "2026-10-01"], ["t2", null]]);
+
+  it("deja fuera los vales sin usar de créditos aprobados antes del arranque", () => {
+    const r = soloDePaydesk(
+      [
+        vale("A", { dealId: "viejo", estado: "emitido" }),
+        vale("B", { dealId: "nuevo", estado: "emitido" }),
+        vale("C", { dealId: "sinFecha", estado: "emitido" }),
+      ],
+      fechas,
+      arranque,
+    );
+    expect(r.vales.map((v) => v.codigo)).toEqual(["B", "C"]);
+    expect(r.anteriores).toBe(1);
+  });
+
+  it("un vale anterior que sí se usó en caja se queda: fue uso real", () => {
+    const r = soloDePaydesk([vale("A", { dealId: "viejo", estado: "utilizado" })], fechas, arranque);
+    expect(r.anteriores).toBe(0);
+  });
+
+  it("sin fecha de arranque, nada cuenta todavía; sin deal, se queda", () => {
+    const r = soloDePaydesk(
+      [
+        vale("A", { dealId: "nuevo", concesionarioId: "t2" }),
+        vale("B", { dealId: "desconocido" }),
+      ],
+      fechas,
+      arranque,
+    );
+    expect(r.vales.map((v) => v.codigo)).toEqual(["B"]);
   });
 });

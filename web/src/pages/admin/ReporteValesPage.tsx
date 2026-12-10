@@ -78,6 +78,13 @@ export function ReporteValesPage() {
 
       {reporte && (
         <>
+          {!!reporte.anteriores && (
+            <p className="adm-field__ayuda">
+              Solo cuentan vales de créditos aprobados desde que su tienda empezó a usar Paydesk. Los otros{" "}
+              {reporte.anteriores.toLocaleString("es-MX")} se vendieron antes, fuera de Paydesk, y nadie los iba a
+              validar en caja.
+            </p>
+          )}
           <StatTiles
             stats={[
               { label: "Vigentes", value: String(reporte.totales.vigente) },
