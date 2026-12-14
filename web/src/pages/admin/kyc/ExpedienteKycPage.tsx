@@ -1,0 +1,345 @@
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useParams } from "react-router-dom";
+import { Badge, Card, Cargando, Notice, PageHeader, Tabs } from "../../../components/admin/ui";
+import { Modal } from "../../../components/Modal";
+import { llamar, mensajeError } from "../../../kyc/api";
+import { BarraAvance, SemaforoKyc, fechaCorta } from "../../../kyc/componentes";
+import { preguntasAplicables } from "../../../kyc/requisitos";
+import { bancoDeClabe } from "../../../kyc/validacion";
+import { NOMBRE_ESTADO, NOMBRE_TIPO_PERSONA, type Catalogo, type DocumentoSubido, type EntradaBitacora, type Expediente } from "../../../kyc/tipos";
+import { TONO_ESTADO } from "./ExpedientesKycPage";
+import { RevisionKyc } from "./RevisionKyc";
+import { ConvenioKyc } from "./ConvenioKyc";
+
+export interface DetalleKyc {
+  expediente: Expediente;
+  documentos: DocumentoSubido[];
+  bitacora: EntradaBitacora[];
+  catalogo: Catalogo;
+}
+
+/** Un expediente: revisión de documentos, datos capturados, convenio y bitácora. */
+export function ExpedienteKycPage() {
+  const { id = "", seccion } = useParams<{ id: string; seccion?: string }>();
+  const location = useLocation() as { state?: { correoEnviado?: boolean; recienCreado?: boolean } };
+  const [detalle, setDetalle] = useState<DetalleKyc | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(
+    location.state?.recienCreado
+      ? location.state.correoEnviado
+        ? { ok: true, texto: "Expediente creado y la invitación salió por correo." }
+        : { ok: false, texto: "Expediente creado. El correo no salió: copia el enlace y mándaselo al concesionario." }
+      : null,
+  );
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [editar, setEditar] = useState(false);
+  const [cancelar, setCancelar] = useState(false);
+
+  const recargar = useCallback(async () => {
+    try {
+      setDetalle(await llamar<DetalleKyc>("adminKycDetalle", { expedienteId: id }));
+    } catch (e) {
+      setError(mensajeError(e));
+    }
+  }, [id]);
+  useEffect(() => {
+    void recargar();
+  }, [recargar]);
+
+  const accion = useCallback(
+    async (fn: string, datos: object, ok: string) => {
+      setOcupado(fn);
+      setMensaje(null);
+      try {
+        const r = await llamar<{ correoEnviado?: boolean; driveError?: string | null }>(fn, datos);
+        if (r?.correoEnviado === false) setMensaje({ ok: false, texto: `${ok} Pero el correo no salió: revisa la bitácora.` });
+        else if (r?.driveError) setMensaje({ ok: false, texto: `${ok} Pero no se pudo guardar en Drive: ${r.driveError}` });
+        else setMensaje({ ok: true, texto: ok });
+        await recargar();
+        return true;
+      } catch (e) {
+        setMensaje({ ok: false, texto: mensajeError(e) });
+        return false;
+      } finally {
+        setOcupado(null);
+      }
+    },
+    [recargar],
+  );
+
+  if (error) return <Notice tono="error">{error}</Notice>;
+  if (!detalle) return <Cargando />;
+  const exp = detalle.expediente;
+  const base = `/admin/expedientes/${id}`;
+  const nombre = String(exp.respuestas?.razon_social || exp.respuestas?.nombre_titular || "");
+  const vivo = !["cancelado", "firmado"].includes(exp.estado);
+
+  return (
+    <>
+      <PageHeader
+        volver={{ to: "/admin/expedientes", label: "Expedientes KYC" }}
+        titulo={`${exp.numeroTienda} ${exp.nombreTienda}`}
+        descripcion={
+          <>
+            {nombre || "Sin nombre todavía"} · {exp.tipoPersona ? NOMBRE_TIPO_PERSONA[exp.tipoPersona] : "tipo de persona pendiente"} ·{" "}
+            {exp.modelo === "tablet" ? "MODELO 2.0 (tablet)" : "Modelo estándar"}
+          </>
+        }
+        acciones={
+          <>
+            {exp.drive?.carpetaUrl && (
+              <a className="adm-btn adm-btn--secundario" href={exp.drive.carpetaUrl} target="_blank" rel="noreferrer">
+                Carpeta en Drive
+              </a>
+            )}
+            {vivo && (
+              <>
+                <button type="button" className="adm-btn adm-btn--secundario" onClick={() => navigator.clipboard.writeText(exp.linkFormulario).then(() => setMensaje({ ok: true, texto: "Enlace copiado." }))}>
+                  Copiar enlace
+                </button>
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--secundario"
+                  disabled={ocupado !== null}
+                  onClick={() => accion("adminKycReenviarInvitacion", { expedienteId: id }, "Invitación reenviada.")}
+                >
+                  Reenviar invitación
+                </button>
+                {["invitado", "en_captura", "observado"].includes(exp.estado) && (
+                  <button type="button" className="adm-btn adm-btn--secundario" disabled={ocupado !== null} onClick={() => accion("adminKycRecordatorio", { expedienteId: id }, "Recordatorio enviado.")}>
+                    Recordatorio
+                  </button>
+                )}
+                <button type="button" className="adm-btn adm-btn--texto" onClick={() => setEditar(true)}>
+                  Editar
+                </button>
+                <button type="button" className="adm-btn adm-btn--texto" onClick={() => setCancelar(true)}>
+                  Cancelar
+                </button>
+              </>
+            )}
+          </>
+        }
+      />
+      {mensaje && <Notice tono={mensaje.ok ? "ok" : "error"}>{mensaje.texto}</Notice>}
+
+      <Card>
+        <dl className="adm-datos">
+          <dt>Estado</dt>
+          <dd>
+            <Badge tono={TONO_ESTADO[exp.estado]}>{NOMBRE_ESTADO[exp.estado]}</Badge> {exp.resumen && <SemaforoKyc valor={exp.resumen.semaforo} />}
+          </dd>
+          {exp.resumen?.obligatoriosTotal ? (
+            <>
+              <dt>Documentos obligatorios</dt>
+              <dd>
+                <BarraAvance valor={exp.resumen.obligatoriosListos} max={exp.resumen.obligatoriosTotal} />
+                {exp.resumen.obligatoriosListos} de {exp.resumen.obligatoriosTotal} · {exp.resumen.preguntasFaltantes} dato(s) por capturar · {exp.resumen.errores}{" "}
+                error(es) · {exp.resumen.avisos} aviso(s)
+              </dd>
+            </>
+          ) : null}
+          <dt>Contacto</dt>
+          <dd>
+            {exp.contacto.nombre} · {exp.contacto.email}
+            {exp.contacto.telefono ? ` · ${exp.contacto.telefono}` : ""}
+          </dd>
+          <dt>Creado</dt>
+          <dd>
+            {fechaCorta(exp.creadoEl)} por {exp.creadoPor}
+          </dd>
+        </dl>
+        {exp.estado === "contrato_rechazado" && exp.comentarioLegal && <Notice tono="error" titulo="La firma no se completó">{exp.comentarioLegal}</Notice>}
+        {!!exp.vencimientos?.length && (
+          <Notice tono="warn" titulo="Documentos por vencer">
+            <ul>
+              {exp.vencimientos.map((v) => (
+                <li key={v.slotId}>
+                  {v.documento}: {v.venceEl}
+                </li>
+              ))}
+            </ul>
+          </Notice>
+        )}
+      </Card>
+
+      <Tabs
+        items={[
+          { to: base, label: "Revisión" },
+          { to: `${base}/datos`, label: "Datos capturados" },
+          { to: `${base}/convenio`, label: "Convenio" },
+          { to: `${base}/bitacora`, label: `Bitácora (${detalle.bitacora.length})` },
+        ]}
+      />
+      {!seccion && <RevisionKyc detalle={detalle} accion={accion} ocupado={ocupado} recargar={recargar} />}
+      {seccion === "datos" && <DatosKyc exp={exp} catalogo={detalle.catalogo} />}
+      {seccion === "convenio" && <ConvenioKyc exp={exp} accion={accion} ocupado={ocupado} />}
+      {seccion === "bitacora" && <BitacoraKyc entradas={detalle.bitacora} />}
+
+      {editar && <EditarModal exp={exp} onClose={() => setEditar(false)} accion={accion} />}
+      {cancelar && <CancelarModal onClose={() => setCancelar(false)} accion={(motivo) => accion("adminKycCancelar", { expedienteId: id, motivo }, "Expediente cancelado.")} />}
+    </>
+  );
+}
+
+function DatosKyc({ exp, catalogo }: { exp: Expediente; catalogo: Catalogo }) {
+  if (!exp.tipoPersona) return <Notice>El concesionario todavía no elige su tipo de persona.</Notice>;
+  const preguntas = preguntasAplicables(catalogo, exp.tipoPersona, exp.respuestas ?? {});
+  const mostrar = (v: unknown) => {
+    if (v === undefined || v === null || v === "") return "—";
+    if (typeof v === "boolean") return v ? "Sí" : "No";
+    if (Array.isArray(v)) return v.map((p) => Object.values(p as Record<string, unknown>).join(" · ")).join(" / ");
+    return String(v);
+  };
+  return (
+    <>
+      {exp.comentarioConcesionario && <Notice titulo="Comentario del concesionario">{exp.comentarioConcesionario}</Notice>}
+      {[...catalogo.secciones]
+        .sort((a, b) => a.orden - b.orden)
+        .map((s) => ({ s, ps: preguntas.filter((p) => p.seccion === s.id).sort((a, b) => a.orden - b.orden) }))
+        .filter((x) => x.ps.length)
+        .map(({ s, ps }) => (
+          <Card key={s.id} titulo={s.titulo}>
+            <dl className="adm-datos">
+              {ps.map((p) => (
+                <div key={p.id} style={{ display: "contents" }}>
+                  <dt>{p.etiqueta}</dt>
+                  <dd>
+                    {mostrar(exp.respuestas?.[p.id])}
+                    {p.tipo === "clabe" && typeof exp.respuestas?.clabe === "string" && ` (${bancoDeClabe(exp.respuestas.clabe).nombre ?? "banco no identificado"})`}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        ))}
+    </>
+  );
+}
+
+function BitacoraKyc({ entradas }: { entradas: EntradaBitacora[] }) {
+  const quien = (a: EntradaBitacora["actor"]) => (a.tipo === "usuario" ? a.email : a.tipo === "concesionario" ? "Concesionario" : "Sistema");
+  if (!entradas.length) return <Notice>Sin movimientos.</Notice>;
+  return (
+    <div className="adm-tabla-wrap">
+      <table className="adm-tabla">
+        <thead>
+          <tr>
+            <th>Cuándo</th>
+            <th>Quién</th>
+            <th>Qué pasó</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entradas.map((e) => (
+            <tr key={e.id}>
+              <td>{fechaCorta(e.el, true)}</td>
+              <td>{quien(e.actor)}</td>
+              <td>
+                {e.nivel === "error" && <Badge tono="error">Error</Badge>} {e.mensaje}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function EditarModal({ exp, onClose, accion }: { exp: Expediente; onClose: () => void; accion: (fn: string, d: object, ok: string) => Promise<boolean> }) {
+  const [f, setF] = useState({ nombreTienda: exp.nombreTienda, ciudad: exp.ciudad, modelo: exp.modelo, nombre: exp.contacto.nombre, email: exp.contacto.email, telefono: exp.contacto.telefono ?? "" });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <Modal onClose={onClose} className="modal-panel--tienda">
+      <form
+        className="adm-modal"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const ok = await accion(
+            "adminKycActualizar",
+            { expedienteId: exp.id, nombreTienda: f.nombreTienda, ciudad: f.ciudad, modelo: f.modelo, contacto: { nombre: f.nombre, email: f.email, telefono: f.telefono } },
+            "Expediente actualizado.",
+          );
+          if (ok) onClose();
+        }}
+      >
+        <header className="adm-modal__cabeza">
+          <h3>Editar expediente</h3>
+        </header>
+        <div className="adm-modal__cuerpo">
+          <section className="adm-modal__seccion">
+            <label className="adm-field">
+              <span className="adm-field__label">Nombre de la tienda</span>
+              <input required value={f.nombreTienda} onChange={set("nombreTienda")} />
+            </label>
+            <label className="adm-field">
+              <span className="adm-field__label">Ciudad</span>
+              <input value={f.ciudad} onChange={set("ciudad")} />
+            </label>
+            <label className="adm-field">
+              <span className="adm-field__label">Modelo de convenio</span>
+              <select value={f.modelo} onChange={set("modelo")}>
+                <option value="estandar">Estándar</option>
+                <option value="tablet">MODELO 2.0 (equipo tablet)</option>
+              </select>
+            </label>
+            <label className="adm-field">
+              <span className="adm-field__label">Contacto</span>
+              <input required value={f.nombre} onChange={set("nombre")} />
+            </label>
+            <label className="adm-field">
+              <span className="adm-field__label">Correo del contacto</span>
+              <input type="email" required value={f.email} onChange={set("email")} />
+            </label>
+            <label className="adm-field">
+              <span className="adm-field__label">Teléfono</span>
+              <input value={f.telefono} onChange={set("telefono")} />
+            </label>
+          </section>
+        </div>
+        <footer className="adm-modal__pie">
+          <button type="button" className="adm-btn adm-btn--secundario" onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="submit" className="adm-btn adm-btn--primario">
+            Guardar
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+
+function CancelarModal({ onClose, accion }: { onClose: () => void; accion: (motivo: string) => Promise<boolean> }) {
+  const [motivo, setMotivo] = useState("");
+  return (
+    <Modal onClose={onClose} className="modal-panel--tienda">
+      <form
+        className="adm-modal"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await accion(motivo)) onClose();
+        }}
+      >
+        <header className="adm-modal__cabeza">
+          <h3>Cancelar expediente</h3>
+          <p className="adm-field__ayuda">El enlace del concesionario deja de funcionar.</p>
+        </header>
+        <div className="adm-modal__cuerpo">
+          <label className="adm-field">
+            <span className="adm-field__label">Motivo</span>
+            <textarea required minLength={3} rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          </label>
+        </div>
+        <footer className="adm-modal__pie">
+          <button type="button" className="adm-btn adm-btn--secundario" onClick={onClose}>
+            Volver
+          </button>
+          <button type="submit" className="adm-btn adm-btn--peligro">
+            Cancelar expediente
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}

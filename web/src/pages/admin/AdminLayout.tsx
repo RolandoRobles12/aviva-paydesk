@@ -23,6 +23,7 @@ const DIA_A_DIA: ItemMenu[] = [
   { to: "/admin/solicitudes", label: "Solicitudes" },
   { to: "/admin/revision", label: "Revisión de documentos", conteo: "revisiones" },
   { to: "/admin/tiendas", label: "Tiendas" },
+  { to: "/admin/expedientes", label: "Expedientes KYC" },
   { to: "/admin/vales", label: "Vales", incluye: ["/admin/reporte-vales"] },
   { to: "/admin/metricas", label: "Métricas" },
   { to: "/admin/uso", label: "Uso del portal" },
@@ -32,6 +33,7 @@ const CONFIGURACION: ItemMenu[] = [
   { to: "/admin/ocr", label: "Verificación de documentos" },
   { to: "/admin/notificaciones", label: "Avisos en Slack" },
   { to: "/admin/correo", label: "Correo de Paydesk" },
+  { to: "/admin/kyc-config", label: "Expedientes KYC" },
   { to: "/admin/etapas", label: "Etapas del crédito" },
   {
     to: "/admin/diccionario",

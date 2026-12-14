@@ -419,6 +419,40 @@ Solo se mide el portal con sesión de tienda o de asesor (`/solicitudes/*` y `/c
 - Resumen: tiempo, sesiones, personas, frustración, toques sin botón, errores y cortes de señal; embudos de cotización, comprobante y código en caja, con por qué no se guardó un documento o no terminó en venta un código, y con qué capturan el código; uso por día y por hora; tiempo por pantalla; mapa de toques sobre la pantalla real, tomada de una grabación; frustración y toques sin botón por elemento; tabla por persona y lista de errores. Filtros por periodo, tienda y perfil.
 - Grabaciones (`/admin/uso/grabaciones`): lista de sesiones, qué se graba, y el reproductor con los momentos clave (frustración, errores, documentos guardados o rechazados, ventas con código) para saltar a ellos.
 
+## Expedientes KYC de concesionarios
+
+Antes de operar con Aviva, cada tienda Construrama integra un expediente de "conoce a tu cliente" (KYC) y firma el Convenio de Colaboración. Antes era un Google Form, una carpeta de Drive por tienda acomodada a mano y un DOCX copiado y llenado a mano por cada tienda. Ahora vive en Paydesk, en `functions/src/kyc/` (lógica), `functions/src/http/kyc/` y `functions/src/http/admin/kyc*.ts` (funciones), y `web/src/kyc/`, `web/src/pages/kyc/` y `web/src/pages/admin/kyc/` (pantallas).
+
+**Un expediente por tienda** (`paydesk_kyc_expedientes/{id}`, con `documentos/{slotId}`). Se liga a la tienda de `paydesk_concesionarios` si ya existe; una tienda nueva (que todavía no tiene créditos) también puede tener expediente.
+
+### El concesionario: un enlace, sin cuenta
+
+Como el vale, el formulario (`/expediente/:token`) se abre sin sesión: lo autoriza un token de 256 bits que llega por correo y vence (30 días por defecto). Las funciones públicas (`kycObtenerFormulario`, `kycGuardarFormulario`, `kycEliminarDocumento`, `kycEnviarExpediente` y la subida `kycSubirDocumento`) piden App Check y tienen límite de solicitudes por token, como las demás. El concesionario nunca lee Firestore ni Storage: recibe solo su expediente y solo los mensajes de las reglas pensados para él.
+
+- **El formulario es configurable.** Qué preguntas y documentos se piden, a qué tipo de persona (física, física con actividad empresarial, moral), si son obligatorios u opcionales y en qué orden: lo edita un super admin en Configuración → Expedientes KYC, sin desplegar. El catálogo de fábrica (`kyc/catalogo/defaultCatalog.ts`) sale del Google Form anterior. Las preguntas y documentos «del sistema» los leen las reglas o el convenio: se pueden volver opcionales, pero no borrar. Cada versión del catálogo se guarda.
+- **Los requisitos se calculan en un solo lugar** (`kyc/catalogo/requirements.ts`), y la web los importa de ahí: el formulario pide exactamente lo que el servidor exige. Lo mismo las validaciones de RFC, CURP y CLABE (`kyc/reglas/idChecks.ts`).
+- **Varios representantes (mancomunados) y propietarios reales.** Se pide una identificación por representante y por socio con 25 % o más.
+
+### Lectura con Claude y reglas en código
+
+Cada archivo se lee al subirlo, en la misma llamada (como las cotizaciones). Igual que la verificación de documentos: **Claude solo reporta lo que ve** (`kyc/ocr/schemas.ts`, un esquema por tipo de documento) y **las reglas deciden** (`kyc/reglas/`): fechas (opinión del SAT, constancia y comprobante de domicilio de menos de 3 meses; INE vigente), RFC cruzado entre lo capturado y los documentos, CLABE con su dígito verificador y su banco, titular de la cuenta igual a quien firma, apoderados en el poder, propietarios reales. Un documento que no se puede leer en automático no se rechaza: queda en "revisión manual". El modelo (Opus 5.5 por defecto) se configura aparte del de la verificación de cotizaciones, porque aquí se leen escrituras de decenas de páginas.
+
+Cada regla es `error` (rojo, se le muestra al concesionario para que corrija) o `aviso` (amarillo, para Legal); Legal puede cambiar el nivel de cada una o apagarla. El concesionario puede enviar con errores si los confirma: la revisión automática se puede equivocar, y quien decide es Legal.
+
+### Legal revisa y aprueba
+
+`/admin/expedientes` (cualquier admin) muestra el semáforo de cada expediente. En el detalle se ve cada documento con lo que se leyó y lo que dijeron las reglas; se aprueba o rechaza con un motivo que el concesionario lee. "Devolver" le manda un correo con lo que hay que corregir y solo le deja reemplazar eso. Al aprobar, los documentos se guardan en la carpeta de la tienda en Drive (`KYC_DRIVE_CARPETA_RAIZ`, una carpeta "0046 Tequila" por tienda con `KYC/` y `Convenio/`); la cuenta de servicio de las funciones necesita acceso de editor a esa carpeta.
+
+### Convenio en ZapSign
+
+La Carátula del convenio se arma con lo capturado y con lo que se leyó del acta y del poder (`kyc/convenio/variables.ts`); Legal la revisa y corrige antes de enviar. Hay dos plantillas DOCX (estándar y MODELO 2.0 con tableta, en `templates/kyc/`), con la Declaratoria de Integridad al final. El documento se crea desde la plantilla con el primer firmante y los demás se agregan después (la API de ZapSign no acepta varios firmantes al crear desde plantilla); firma primero el concesionario y después Aviva. El webhook (`kycZapsignWebhook`, con `Authorization: Bearer <ZAPSIGN_WEBHOOK_SECRET>`) solo dice que algo cambió: el estado se lee siempre de la API, así que es idempotente. Al quedar firmado, el PDF se guarda en Storage y en Drive y se manda por correo. Mientras la cuenta no esté lista, el ambiente "simulado" corre todo el flujo sin llamar a ZapSign.
+
+### Correos, avisos y vencimientos
+
+Los correos al concesionario salen de la cuenta de Google de Paydesk (`correo/enviar.ts`; `Correo` acepta adjuntos para el convenio firmado). Si no salen, queda en la bitácora del expediente y el panel deja copiar el enlace. Los avisos internos van a Slack con tres eventos nuevos: `kyc_expediente_enviado`, `kyc_convenio_firmado` y `kyc_firma_no_completada`. `kycDiario` manda recordatorios a quien no ha terminado y, en los expedientes firmados, detecta documentos por vencer (opinión del SAT, INE) y le reabre al concesionario solo esos.
+
+Todo lo que pasa en un expediente queda en `paydesk_kyc_bitacora`; los cambios de configuración, en la bitácora de configuración de siempre.
+
 ## Seguridad: límites de solicitudes y App Check
 
 - **Límites** (`auth/rateLimit.ts`, ventana fija en `paydesk_rate`): subidas 30/h por persona (cada una cuesta una llamada a Claude), validar vale 60 y confirmar disposición 30 cada 10 min por persona, ligas de archivos 120 cada 10 min. La página pública del vale **no** se limita por IP: detrás del balanceador de Google la IP sale de un encabezado que el cliente puede inventar. La protegen el token (128 bits, no se puede adivinar) y App Check. Los documentos traen `expira`: conviene activar una política TTL de Firestore sobre ese campo para que se borren solos.

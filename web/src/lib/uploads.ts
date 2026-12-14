@@ -13,7 +13,7 @@ import { auth, encabezadoAppCheck } from "./firebase";
 const REGION = "us-central1";
 const PROJECT_ID = import.meta.env.VITE_FIREBASE_PROJECT_ID as string;
 
-const FUNCTIONS_BASE_URL =
+export const FUNCTIONS_BASE_URL =
   (import.meta.env.VITE_FUNCTIONS_BASE_URL as string | undefined)?.replace(/\/+$/, "") ||
   `https://${REGION}-${PROJECT_ID}.cloudfunctions.net`;
 

@@ -4,6 +4,7 @@ El portal donde Aviva y las tiendas aliadas (hoy Construrama) siguen y comprueba
 
 - **La tienda** ve a sus clientes y en qué etapa va cada crédito, sube la cotización y el comprobante de entrega firmado, y en caja valida el código de un solo uso del cliente antes de entregarle material.
 - **Aviva** recibe cada documento verificado automáticamente con Claude; lo sospechoso queda en revisión para un administrador y se avisa en Slack. Todo se escribe de vuelta en HubSpot, que es la fuente de verdad.
+- **Los expedientes KYC** de cada tienda nueva: el concesionario captura sus datos y sube sus documentos desde un enlace, Claude los lee, reglas en código los validan al momento, Legal aprueba y el convenio se firma en ZapSign (ver «Expedientes KYC de concesionarios» en la arquitectura).
 - **El panel de administración** maneja tiendas y sus usuarios, revisión de documentos, vales, métricas del negocio y configuración sin desplegar (etapas, campos de HubSpot, verificación, notificaciones), con dos roles: super admin y operador.
 
 Ver el requerimiento original en [`docs/requerimiento.md`](docs/requerimiento.md) y el diseño actual en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -17,6 +18,8 @@ functions/   Cloud Functions (TypeScript): sync con HubSpot, verificación de do
   scripts/   calibrar.ts: mide la verificación contra documentos reales
 web/         Frontend React + Vite: portal de tiendas, página del vale y panel /admin
   test/      Pruebas (Vitest)
+templates/kyc/  Plantillas DOCX del convenio para ZapSign
+scripts/     generar-plantillas-kyc.py: regenera las plantillas desde el convenio de Drive
 docs/        Requerimiento y arquitectura
 .github/     CI: tipos, pruebas y build en cada PR
 firestore.rules, firestore.indexes.json, storage.rules, firebase.json
