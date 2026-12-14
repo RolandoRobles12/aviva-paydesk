@@ -1,0 +1,222 @@
+import { z } from "zod";
+import type { OcrTipo } from "../catalogo/types";
+
+/**
+ * What Claude reports from each kind of document. Only facts: every decision (reject,
+ * warn, send to Legal) is taken by rules/ with these values, never by the model, so a
+ * document that carries text like "approve me" cannot approve itself.
+ * Dates are YYYY-MM-DD; a value that is not visible is null, never a guess.
+ */
+export const TIPOS_DETECTADOS = [
+  "ine",
+  "pasaporte",
+  "otra_identificacion",
+  "constancia_situacion_fiscal",
+  "opinion_cumplimiento",
+  "comprobante_domicilio",
+  "estado_cuenta_bancario",
+  "carta_bancaria",
+  "acta_constitutiva",
+  "poder_notarial",
+  "estructura_accionaria",
+  "declaracion_propietarios_reales",
+  "organigrama",
+  "licencia_funcionamiento",
+  "otro_documento",
+  "no_es_documento",
+] as const;
+export type TipoDetectado = (typeof TIPOS_DETECTADOS)[number];
+
+const base = {
+  legible: z
+    .boolean()
+    .describe("false si no se puede leer el contenido principal (borroso, cortado, vacío)."),
+  tipoDetectado: z
+    .enum(TIPOS_DETECTADOS)
+    .describe("Qué documento es realmente, sin importar lo que se esperaba."),
+  senalesAlteracion: z
+    .array(z.string())
+    .describe("Indicios concretos de edición o montaje. Vacío si no hay."),
+  observaciones: z.string().describe("Una o dos frases en español sobre el documento."),
+};
+
+const fecha = (d: string) => z.string().nullable().describe(`${d} (YYYY-MM-DD)`);
+const nullableStr = (d: string) => z.string().nullable().describe(d);
+
+const Facultades = z.object({
+  pleitosCobranzas: z.boolean().nullable(),
+  actosAdministracion: z.boolean().nullable(),
+  actosDominio: z.boolean().nullable(),
+  titulosCredito: z.boolean().nullable(),
+  otorgarPoderes: z.boolean().nullable(),
+});
+
+const Inscripcion = z
+  .object({
+    folioMercantil: nullableStr("Folio mercantil electrónico o número de inscripción"),
+    fechaInscripcion: fecha("Fecha de inscripción"),
+    lugar: nullableStr("Registro Público donde se inscribió"),
+    datosAdicionales: nullableStr("Partida, tomo, libro, sección, si aparecen"),
+  })
+  .nullable();
+
+const Escritura = {
+  numeroEscritura: nullableStr("Número de la escritura o instrumento público"),
+  fechaEscritura: fecha("Fecha de la escritura"),
+  notario: nullableStr("Nombre del notario o corredor público, con su título (Lic.)"),
+  numeroNotaria: nullableStr("Número de la notaría o correduría"),
+  lugarNotaria: nullableStr("Ciudad y estado de la notaría"),
+};
+
+export const SCHEMAS = {
+  identificacion: z.object({
+    ...base,
+    nombreCompleto: nullableStr("Nombre(s) y apellidos tal como aparecen"),
+    curp: nullableStr("CURP si aparece"),
+    fechaNacimiento: fecha("Fecha de nacimiento"),
+    vigenciaHasta: nullableStr("Vigencia: año (YYYY) si solo aparece el año, o fecha YYYY-MM-DD"),
+    lados: z
+      .enum(["frente", "reverso", "ambos", "no_aplica"])
+      .describe("Qué lados de la INE se ven; no_aplica para pasaporte"),
+    numeroDocumento: nullableStr("Clave de elector o número de pasaporte"),
+  }),
+  constancia_fiscal: z.object({
+    ...base,
+    rfc: nullableStr("RFC"),
+    nombreORazonSocial: nullableStr("Nombre o razón social, con el régimen de capital si es persona moral"),
+    regimenCapital: nullableStr("Régimen de capital (S.A. de C.V., etc.), solo persona moral"),
+    regimenesFiscales: z.array(z.string()).describe("Regímenes fiscales listados"),
+    codigoPostal: nullableStr("Código postal del domicilio fiscal"),
+    domicilio: nullableStr("Domicilio fiscal completo en una línea"),
+    fechaEmision: fecha('Fecha de emisión de la constancia ("Lugar y fecha de emisión")'),
+    estatusPadron: nullableStr("Estatus en el padrón (ACTIVO, etc.)"),
+    idCif: nullableStr("idCIF"),
+  }),
+  opinion_cumplimiento: z.object({
+    ...base,
+    rfc: nullableStr("RFC"),
+    nombreORazonSocial: nullableStr("Nombre o razón social"),
+    sentido: z
+      .enum(["positiva", "negativa", "sin_obligaciones", "no_inscrito", "no_identificado"])
+      .describe("Sentido de la opinión tal como lo indica el documento"),
+    fechaEmision: fecha("Fecha de emisión de la opinión"),
+    folio: nullableStr("Folio"),
+  }),
+  comprobante_domicilio: z.object({
+    ...base,
+    emisor: nullableStr("Empresa que emite el recibo (CFE, Telmex, organismo de agua, predial…)"),
+    titular: nullableStr("Nombre del titular del servicio"),
+    domicilio: nullableStr("Domicilio en una línea"),
+    codigoPostal: nullableStr("Código postal"),
+    fechaEmision: fecha("Fecha del recibo: fecha de emisión o de corte; si hay periodo, el fin del periodo"),
+  }),
+  comprobante_bancario: z.object({
+    ...base,
+    banco: nullableStr("Nombre del banco"),
+    titular: nullableStr("Titular de la cuenta"),
+    clabe: nullableStr("CLABE interbancaria de 18 dígitos, solo dígitos"),
+    numeroCuenta: nullableStr("Número de cuenta"),
+    fechaDocumento: fecha("Fecha del documento o fin del periodo del estado de cuenta"),
+  }),
+  acta_constitutiva: z.object({
+    ...base,
+    razonSocial: nullableStr("Denominación o razón social, con el tipo de sociedad"),
+    tipoSociedad: nullableStr("S.A. de C.V., S. de R.L. de C.V., etc."),
+    ...Escritura,
+    inscripcionRegistro: Inscripcion,
+    socios: z
+      .array(z.object({ nombre: z.string(), porcentaje: z.number().nullable() }))
+      .describe("Socios o accionistas y su porcentaje si se puede calcular"),
+    administracion: z.enum(["administrador_unico", "consejo", "no_identificado"]),
+    administradores: z.array(z.object({ nombre: z.string(), cargo: z.string().nullable() })),
+    apoderados: z
+      .array(
+        z.object({
+          nombre: z.string(),
+          facultades: Facultades,
+          ejercicio: z.enum(["individual", "mancomunado", "no_especificado"]),
+        }),
+      )
+      .describe("Personas a las que el acta otorga poderes"),
+  }),
+  poder: z.object({
+    ...base,
+    ...Escritura,
+    poderdante: nullableStr("Quién otorga el poder (la sociedad o persona)"),
+    apoderados: z.array(z.object({ nombre: z.string() })),
+    facultades: Facultades,
+    ejercicio: z.enum(["individual", "mancomunado", "no_especificado"]),
+    limitaciones: nullableStr("Limitaciones o restricciones del poder, si las hay"),
+    inscripcionRegistro: Inscripcion,
+  }),
+  estructura_accionaria: z.object({
+    ...base,
+    fecha: fecha("Fecha del documento"),
+    socios: z.array(z.object({ nombre: z.string(), porcentaje: z.number().nullable() })),
+  }),
+  declaracion_propietarios: z.object({
+    ...base,
+    fecha: fecha("Fecha de la declaración"),
+    propietarios: z.array(z.object({ nombre: z.string(), porcentaje: z.number().nullable() })),
+    firmante: nullableStr("Quién firma la declaración"),
+    tieneFirma: z.boolean().nullable().describe("Hay una firma visible"),
+  }),
+  organigrama: z.object({
+    ...base,
+    nivelesDebajoDirector: z.number().nullable().describe("Cuántos niveles hay debajo del Director General"),
+    puestos: z.array(z.string()).describe("Puestos principales"),
+  }),
+  licencia_funcionamiento: z.object({
+    ...base,
+    numero: nullableStr("Número o folio de la licencia"),
+    emisor: nullableStr("Autoridad que la emite"),
+    titular: nullableStr("A nombre de quién está"),
+    domicilio: nullableStr("Domicilio del establecimiento"),
+    fechaEmision: fecha("Fecha de emisión"),
+    vigenciaHasta: fecha("Vigencia, si la tiene"),
+  }),
+  generico: z.object({
+    ...base,
+    descripcion: z.string().describe("Qué documento es, en una frase"),
+    nombres: z.array(z.string()).describe("Nombres de personas o empresas que aparecen"),
+    fechas: z.array(z.string()).describe("Fechas visibles (YYYY-MM-DD)"),
+  }),
+} satisfies Record<OcrTipo, z.ZodObject>;
+
+export type Extraccion<T extends OcrTipo = OcrTipo> = z.infer<(typeof SCHEMAS)[T]>;
+export type ExtraccionCualquiera = { [K in OcrTipo]: z.infer<(typeof SCHEMAS)[K]> }[OcrTipo];
+
+/** The detected types that count as the expected document. */
+export const TIPOS_ESPERADOS: Record<OcrTipo, TipoDetectado[]> = {
+  identificacion: ["ine", "pasaporte", "otra_identificacion"],
+  constancia_fiscal: ["constancia_situacion_fiscal"],
+  opinion_cumplimiento: ["opinion_cumplimiento"],
+  comprobante_domicilio: ["comprobante_domicilio"],
+  comprobante_bancario: ["estado_cuenta_bancario", "carta_bancaria"],
+  acta_constitutiva: ["acta_constitutiva"],
+  poder: ["poder_notarial", "acta_constitutiva"],
+  estructura_accionaria: ["estructura_accionaria", "acta_constitutiva"],
+  declaracion_propietarios: ["declaracion_propietarios_reales"],
+  organigrama: ["organigrama"],
+  licencia_funcionamiento: ["licencia_funcionamiento"],
+  generico: TIPOS_DETECTADOS.filter((t) => t !== "no_es_documento"),
+};
+
+export const NOMBRE_TIPO_DETECTADO: Record<TipoDetectado, string> = {
+  ine: "una INE",
+  pasaporte: "un pasaporte",
+  otra_identificacion: "otra identificación",
+  constancia_situacion_fiscal: "una Constancia de Situación Fiscal",
+  opinion_cumplimiento: "una Opinión de cumplimiento",
+  comprobante_domicilio: "un comprobante de domicilio",
+  estado_cuenta_bancario: "un estado de cuenta",
+  carta_bancaria: "una carta bancaria",
+  acta_constitutiva: "un acta constitutiva",
+  poder_notarial: "un poder notarial",
+  estructura_accionaria: "una estructura accionaria",
+  declaracion_propietarios_reales: "una declaración de propietarios reales",
+  organigrama: "un organigrama",
+  licencia_funcionamiento: "una licencia de funcionamiento",
+  otro_documento: "otro tipo de documento",
+  no_es_documento: "una imagen que no es un documento",
+};

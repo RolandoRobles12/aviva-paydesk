@@ -138,5 +138,23 @@ service cloud.firestore {
         allow read, write: if false;
       }
     }
+
+    // Expedientes KYC de concesionarios: datos personales de representantes
+    // y socios. Nadie los lee ni escribe desde el navegador: el concesionario
+    // pasa por las funciones kyc* con el token de su enlace y Aviva por las
+    // adminKyc*. Ver functions/src/kyc/.
+    match /paydesk_kyc_expedientes/{expedienteId} {
+      allow read, write: if false;
+
+      match /{sub=**} {
+        allow read, write: if false;
+      }
+    }
+    match /paydesk_kyc_bitacora/{id} {
+      allow read, write: if false;
+    }
+    match /paydesk_kyc_zapsign_simulado/{id} {
+      allow read, write: if false;
+    }
   }
 }

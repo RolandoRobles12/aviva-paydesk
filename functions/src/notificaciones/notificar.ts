@@ -39,7 +39,19 @@ export type Aviso =
       /** La que capturó la tienda con el comprobante (AAAA-MM-DD). */
       fechaEntrega: string | null;
       verificadoPor: VerificadoPor;
-    };
+    }
+  /** Expedientes KYC (kyc/): no traen deal, traen la tienda y el expediente. */
+  | {
+      evento: "kyc_expediente_enviado";
+      expedienteId: string;
+      tienda: string;
+      semaforo: "verde" | "amarillo" | "rojo";
+      errores: number;
+      avisos: number;
+      comentario: string;
+    }
+  | { evento: "kyc_convenio_firmado"; expedienteId: string; tienda: string }
+  | { evento: "kyc_firma_no_completada"; expedienteId: string; tienda: string; motivo: string };
 
 /** Lo que el aviso cuenta del deal. Los montos solo los usa el de desembolso. */
 export interface ContextoDeal {
@@ -198,6 +210,13 @@ function construirMensajeBase(
   if (aviso.evento === "comprobante_listo_desembolso") {
     return mensajeDesembolso(aviso, ctx, urlHubspot);
   }
+  if (
+    aviso.evento === "kyc_expediente_enviado" ||
+    aviso.evento === "kyc_convenio_firmado" ||
+    aviso.evento === "kyc_firma_no_completada"
+  ) {
+    return mensajeKyc(aviso, urlRevision.replace(/\/admin\/revision$/, `/admin/expedientes/${aviso.expedienteId}`));
+  }
   if (aviso.evento === "error_sistema") {
     const titulo = `:rotating_light: ${aviso.titulo}`;
     return {
@@ -261,6 +280,39 @@ function construirMensajeBase(
   }
   const sufijo = ctx ? ` — ${ctx.cliente} (${ctx.tienda})` : "";
   return { texto: `${titulo}${sufijo}`, blocks };
+}
+
+const SEMAFORO = { verde: ":large_green_circle: Verde", amarillo: ":large_yellow_circle: Amarillo", rojo: ":red_circle: Rojo" };
+
+/** Avisos de expedientes KYC: llevan a la pantalla del expediente, nunca a un archivo. */
+function mensajeKyc(
+  aviso: Extract<Aviso, { evento: "kyc_expediente_enviado" | "kyc_convenio_firmado" | "kyc_firma_no_completada" }>,
+  urlExpediente: string,
+): { texto: string; blocks: unknown[] } {
+  let titulo: string;
+  let detalle: string;
+  if (aviso.evento === "kyc_expediente_enviado") {
+    titulo = `:file_folder: Expediente listo para revisión: ${aviso.tienda}`;
+    detalle =
+      `${SEMAFORO[aviso.semaforo]} · ${aviso.errores} error(es), ${aviso.avisos} aviso(s)` +
+      (aviso.comentario ? `\nComentario: ${esc(aviso.comentario).slice(0, 500)}` : "");
+  } else if (aviso.evento === "kyc_convenio_firmado") {
+    titulo = `:white_check_mark: Convenio firmado: ${aviso.tienda}`;
+    detalle = "Firmaron todas las partes. El PDF quedó en la carpeta de la tienda.";
+  } else {
+    titulo = `:x: Firma no completada: ${aviso.tienda}`;
+    detalle = esc(aviso.motivo);
+  }
+  return {
+    texto: titulo,
+    blocks: [
+      { type: "section", text: { type: "mrkdwn", text: `*${esc(titulo)}*\n${detalle}` } },
+      {
+        type: "actions",
+        elements: [{ type: "button", text: { type: "plain_text", text: "Abrir expediente" }, url: urlExpediente, style: "primary" }],
+      },
+    ],
+  };
 }
 
 async function enviarA(destino: DestinoNotificacion, mensaje: { texto: string; blocks: unknown[] }) {

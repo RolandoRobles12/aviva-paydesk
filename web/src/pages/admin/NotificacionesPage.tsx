@@ -52,6 +52,21 @@ const EVENTOS: { valor: EventoNotificacion; titulo: string; descripcion: string 
     titulo: "Errores del sistema",
     descripcion: "Algo falló: verificación, HubSpot o sincronización. Se agrupan para no llenar el canal.",
   },
+  {
+    valor: "kyc_expediente_enviado",
+    titulo: "Expediente KYC por revisar",
+    descripcion: "Un concesionario envió su expediente y espera a Legal. Trae el semáforo.",
+  },
+  {
+    valor: "kyc_convenio_firmado",
+    titulo: "Convenio firmado",
+    descripcion: "Todas las partes firmaron el convenio en ZapSign.",
+  },
+  {
+    valor: "kyc_firma_no_completada",
+    titulo: "Firma de convenio no completada",
+    descripcion: "Un firmante rechazó el convenio o el documento venció en ZapSign.",
+  },
 ];
 
 function nuevoId(): string {

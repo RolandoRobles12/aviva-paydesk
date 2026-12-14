@@ -715,7 +715,10 @@ export type EventoNotificacion =
   | "revision_resuelta"
   | "revision_atrasada"
   | "comprobante_listo_desembolso"
-  | "error_sistema";
+  | "error_sistema"
+  | "kyc_expediente_enviado"
+  | "kyc_convenio_firmado"
+  | "kyc_firma_no_completada";
 
 export interface DestinoNotificacion {
   id: string;

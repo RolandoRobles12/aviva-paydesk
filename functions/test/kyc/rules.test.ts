@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_CATALOGO } from "../../src/kyc/catalogo/defaultCatalog";
+import { evaluarDocumento } from "../../src/kyc/reglas/documentChecks";
+import { evaluarRespuestas } from "../../src/kyc/reglas/expedienteChecks";
+import type { ExtraccionCualquiera } from "../../src/kyc/ocr/schemas";
+
+const def = (id: string) => DEFAULT_CATALOGO.documentos.find((d) => d.id === id)!;
+const base = { legible: true, senalesAlteracion: [], observaciones: "" };
+const hoy = "2026-11-24";
+const r = {
+  razon_social: "Corrugados del Centro, S.A. de C.V.",
+  rfc: "CCE810101GX4",
+  clabe: "012068001479933313",
+  banco: "BBVA",
+  codigo_postal: "26088",
+};
+const nivel = (checks: { id: string; nivel: string }[], id: string) => checks.find((c) => c.id === id)?.nivel;
+
+describe("document rules", () => {
+  it("opinión: must be positive, recent and the same RFC", () => {
+    const ok = evaluarDocumento(
+      def("opinion_cumplimiento"),
+      {
+        ...base,
+        tipoDetectado: "opinion_cumplimiento",
+        rfc: "CCE810101GX4",
+        nombreORazonSocial: null,
+        sentido: "positiva",
+        fechaEmision: "2026-11-01",
+        folio: null,
+      } as ExtraccionCualquiera,
+      { tipoPersona: "PM", respuestas: r, hoy },
+    );
+    expect(ok.every((c) => c.nivel === "ok")).toBe(true);
+    const mal = evaluarDocumento(
+      def("opinion_cumplimiento"),
+      {
+        ...base,
+        tipoDetectado: "opinion_cumplimiento",
+        rfc: "XXX810101GX4",
+        nombreORazonSocial: null,
+        sentido: "negativa",
+        fechaEmision: "2026-05-01",
+        folio: null,
+      } as ExtraccionCualquiera,
+      { tipoPersona: "PM", respuestas: r, hoy },
+    );
+    expect(nivel(mal, "opinion_positiva")).toBe("error");
+    expect(nivel(mal, "antiguedad")).toBe("error");
+    expect(nivel(mal, "rfc_coincide")).toBe("error");
+  });
+
+  it("wrong document type stops the other rules", () => {
+    const c = evaluarDocumento(
+      def("opinion_cumplimiento"),
+      {
+        ...base,
+        tipoDetectado: "ine",
+        rfc: null,
+        nombreORazonSocial: null,
+        sentido: "no_identificado",
+        fechaEmision: null,
+        folio: null,
+      } as ExtraccionCualquiera,
+      { tipoPersona: "PM", respuestas: r, hoy },
+    );
+    expect(c).toHaveLength(1);
+    expect(c[0].id).toBe("tipo_documento");
+    expect(c[0].mensaje).toContain("una INE");
+  });
+
+  it("bank proof: CLABE and holder must match the signer", () => {
+    const c = evaluarDocumento(
+      def("comprobante_bancario"),
+      {
+        ...base,
+        tipoDetectado: "estado_cuenta_bancario",
+        banco: "BBVA",
+        titular: "OTRA EMPRESA SA DE CV",
+        clabe: "012068001479933313",
+        numeroCuenta: null,
+        fechaDocumento: null,
+      } as ExtraccionCualquiera,
+      { tipoPersona: "PM", respuestas: r, hoy },
+    );
+    expect(nivel(c, "clabe_coincide")).toBe("ok");
+    expect(nivel(c, "titular_cuenta")).toBe("error");
+  });
+
+  it("INE: expired, one side only, name of the representative", () => {
+    const c = evaluarDocumento(
+      def("ine_representante"),
+      {
+        ...base,
+        tipoDetectado: "ine",
+        nombreCompleto: "GERARDO ARIZPE CARDENAS",
+        curp: null,
+        fechaNacimiento: null,
+        vigenciaHasta: "2025",
+        lados: "frente",
+        numeroDocumento: null,
+      } as ExtraccionCualquiera,
+      { tipoPersona: "PM", respuestas: r, personaNombre: "Mónica Heath Garza", hoy },
+    );
+    expect(nivel(c, "vigencia")).toBe("error");
+    expect(nivel(c, "ine_reverso")).toBe("error");
+    expect(nivel(c, "nombre_coincide")).toBe("aviso");
+  });
+
+  it("illegible document asks for a new one", () => {
+    const c = evaluarDocumento(
+      def("constancia_fiscal"),
+      { ...base, legible: false, tipoDetectado: "otro_documento" } as unknown as ExtraccionCualquiera,
+      { tipoPersona: "PM", respuestas: r, hoy },
+    );
+    expect(c).toEqual([expect.objectContaining({ id: "legible", nivel: "error", paraConcesionario: true })]);
+  });
+});
+
+describe("expediente rules", () => {
+  it("flags an invalid CLABE and a bank that does not match", () => {
+    expect(nivel(evaluarRespuestas("PM", { ...r, clabe: "012068001479933314" }), "clabe_valida")).toBe(
+      "error",
+    );
+    expect(nivel(evaluarRespuestas("PM", { ...r, banco: "Banorte" }), "banco_coincide")).toBe("error");
+  });
+  it("warns when no partner has 25 %", () => {
+    const c = evaluarRespuestas("PM", {
+      ...r,
+      propietarios_reales: [
+        { nombre: "A", porcentaje: 20 },
+        { nombre: "B", porcentaje: 20 },
+        { nombre: "C", porcentaje: 20 },
+        { nombre: "D", porcentaje: 20 },
+        { nombre: "E", porcentaje: 20 },
+      ],
+    });
+    expect(nivel(c, "propietario_real")).toBe("aviso");
+  });
+  it("RFC length depends on the kind of person", () => {
+    expect(nivel(evaluarRespuestas("PF", { rfc: "CCE810101GX4" }), "rfc_valido")).toBe("error");
+  });
+});
