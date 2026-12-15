@@ -19,7 +19,7 @@ import { logActivity, SISTEMA } from "./lib/activityLog";
  * - Ventana abierta (la tienda escribió en las últimas 24 h): el aviso sale como
  *   mensaje normal en su conversación de la bandeja.
  * - Ventana cerrada, invitación: la única plantilla. Paydesk escribe en el contacto
- *   de HubSpot la liga y la fecha, y un workflow de HubSpot (reinscripción al cambiar
+ *   de HubSpot la liga, su token y la fecha, y un workflow de HubSpot (reinscripción al cambiar
  *   `paydesk_kyc_invitacion`) manda la plantilla.
  * - Ventana cerrada, cualquier otro aviso: se guarda en el expediente y sale en
  *   cuanto la tienda escriba (lo entrega la tarea de cada minuto, bandejaBot). El
@@ -28,8 +28,14 @@ import { logActivity, SISTEMA } from "./lib/activityLog";
  * Pasos en docs/ARCHITECTURE.md, «Expedientes KYC».
  */
 export const PROPIEDADES_WHATSAPP_KYC = {
-  /** Texto de una línea: la liga del formulario, para ponerla en la plantilla. */
+  /** Texto de una línea: la liga completa del formulario, para ponerla en el texto de la plantilla. */
   enlace: "paydesk_kyc_enlace",
+  /**
+   * Texto de una línea: solo el token del formulario (lo que va después de
+   * `/expediente/`), para un botón de URL dinámica de la plantilla, cuya URL base
+   * es `{PAYDESK_BASE_URL}/expediente/` y la variable es este token.
+   */
+  token: "paydesk_kyc_token",
   /** Texto de una línea: la fecha de la invitación; al cambiar, el workflow manda la plantilla. */
   invitacion: "paydesk_kyc_invitacion",
 } as const;
@@ -93,7 +99,7 @@ const primerNombre = (exp: Pick<Expediente, "contacto">) => exp.contacto.nombre.
  * correo y teléfono) y escribe la liga y la fecha que disparan el workflow. A un
  * contacto que ya existe no se le cambian el nombre ni el teléfono que tenga.
  */
-async function pedirPlantillaInvitacion(p: { nombre: string; email: string; telefono: string; enlace: string }) {
+async function pedirPlantillaInvitacion(p: { nombre: string; email: string; telefono: string; enlace: string; token: string }) {
   const contactos = getHubspotClient().crm.contacts;
   const encontrados = await contactos.searchApi.doSearch({
     filterGroups: [{ filters: [{ propertyName: "email", operator: FilterOperatorEnum.Eq, value: p.email }] }],
@@ -104,6 +110,7 @@ async function pedirPlantillaInvitacion(p: { nombre: string; email: string; tele
   });
   const disparo = {
     [PROPIEDADES_WHATSAPP_KYC.enlace]: p.enlace,
+    [PROPIEDADES_WHATSAPP_KYC.token]: p.token,
     [PROPIEDADES_WHATSAPP_KYC.invitacion]: new Date().toISOString(),
   };
   const existente = encontrados.results[0];
@@ -151,7 +158,7 @@ export async function avisarPorWhatsapp(
         await registrar("aviso", motivo, "_fallo");
         return { enviado: false, enEspera: false, aviso: motivo };
       }
-      const r = await pedirPlantillaInvitacion({ nombre: exp.contacto.nombre, email: exp.contacto.email, telefono, enlace });
+      const r = await pedirPlantillaInvitacion({ nombre: exp.contacto.nombre, email: exp.contacto.email, telefono, enlace, token: exp.formToken });
       if (exp.hubspotContactoId !== r.contactoId)
         await expedientes().doc(expedienteId).update({ hubspotContactoId: r.contactoId });
       const nota = r.telefonoDistinto
