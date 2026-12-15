@@ -148,7 +148,7 @@ export function BandejaConfigPage() {
         descripcion="Un menú de números, sin IA, que contesta a los concesionarios con expediente en curso: estado del expediente, su enlace, recibir documentos por el chat (se leen y revisan igual que en el formulario) y pasar con una persona."
       >
         <Switch checked={form.botActivo} onChange={(v) => set("botActivo", v)}>
-          Prender el asistente. Con él prendido, la bandeja se revisa cada minuto aunque nadie la tenga abierta, y solo contesta los mensajes que lleguen después de prenderlo.
+          Prender el asistente. Solo contesta los mensajes que lleguen después de prenderlo. (La bandeja se revisa cada minuto aunque nadie la tenga abierta, con o sin asistente, para mandar los avisos de expedientes que esperan a que la tienda escriba.)
         </Switch>
         <Detalles resumen="Cuándo contesta y cuándo se calla">
           <ul>

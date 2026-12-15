@@ -151,6 +151,7 @@ export const adminKycEnviarConvenio = onCall({ ...OPCIONES, timeoutSeconds: 120 
     firmantes: firmantes.map(({ nombre, email, rol, signUrl }) => ({ nombre, email, rol, signUrl })),
     whatsappEnviado: w.enviado,
     whatsappAviso: w.aviso,
+    whatsappEnEspera: w.enEspera,
   };
 });
 

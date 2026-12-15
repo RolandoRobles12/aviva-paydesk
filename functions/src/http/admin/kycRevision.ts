@@ -122,7 +122,7 @@ export const adminKycDevolver = onCall(OPCIONES, async (request) => {
     mensaje: `Se devolvió el expediente con ${rechazados.length} documento(s) por corregir${comentario ? `: ${comentario}` : ""}`,
     actor: actorAdmin(user),
   });
-  return { correoEnviado: enviado, whatsappEnviado: w.enviado, whatsappAviso: w.aviso };
+  return { correoEnviado: enviado, whatsappEnviado: w.enviado, whatsappAviso: w.aviso, whatsappEnEspera: w.enEspera };
 });
 
 export const adminKycAprobar = onCall({ ...OPCIONES, timeoutSeconds: 300 }, async (request) => {

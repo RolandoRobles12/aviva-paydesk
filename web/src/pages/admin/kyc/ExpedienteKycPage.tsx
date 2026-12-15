@@ -27,22 +27,24 @@ export interface DetalleKyc {
 /** Qué salió de un aviso al concesionario (correo y WhatsApp), en una línea para el aviso de arriba. */
 function resultadoAvisos(
   inicio: string,
-  r: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null },
+  r: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; whatsappEnEspera?: boolean },
 ): { ok: boolean; texto: string } {
   const partes: string[] = [];
   if (r.correoEnviado !== undefined) partes.push(r.correoEnviado ? "el correo salió" : "el correo no salió");
-  if (r.whatsappEnviado !== undefined) partes.push(r.whatsappEnviado ? "se pidió el WhatsApp a HubSpot" : "el WhatsApp no salió");
+  if (r.whatsappEnviado !== undefined)
+    partes.push(r.whatsappEnviado ? "el WhatsApp salió" : r.whatsappEnEspera ? "el WhatsApp está en espera" : "el WhatsApp no salió");
   const frase = partes.length ? ` ${partes.join(" y ").replace(/^./, (c) => c.toUpperCase())}.` : "";
   const aviso = r.whatsappAviso ? ` ${r.whatsappAviso}` : "";
-  const ok = r.correoEnviado !== false && r.whatsappEnviado !== false && !r.whatsappAviso;
-  const salida = r.correoEnviado === false && r.whatsappEnviado === false ? " Copia el enlace y mándaselo al concesionario." : "";
+  // En espera no es una falla: el correo ya salió y el WhatsApp sale en cuanto la tienda escriba.
+  const ok = r.correoEnviado !== false && (r.whatsappEnviado !== false || !!r.whatsappEnEspera) && (!r.whatsappAviso || !!r.whatsappEnEspera);
+  const salida = r.correoEnviado === false && r.whatsappEnviado === false && !r.whatsappEnEspera ? " Copia el enlace y mándaselo al concesionario." : "";
   return { ok, texto: `${inicio}${frase}${aviso}${salida}` };
 }
 
 export function ExpedienteKycPage() {
   const { id = "", seccion } = useParams<{ id: string; seccion?: string }>();
   const location = useLocation() as {
-    state?: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; recienCreado?: boolean };
+    state?: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; whatsappEnEspera?: boolean; recienCreado?: boolean };
   };
   const [detalle, setDetalle] = useState<DetalleKyc | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +72,7 @@ export function ExpedienteKycPage() {
       setOcupado(fn);
       setMensaje(null);
       try {
-        const r = await llamar<{ correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; driveError?: string | null }>(fn, datos);
+        const r = await llamar<{ correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; whatsappEnEspera?: boolean; driveError?: string | null }>(fn, datos);
         if (r?.whatsappEnviado !== undefined) setMensaje(resultadoAvisos(ok, r));
         else if (r?.correoEnviado === false) setMensaje({ ok: false, texto: `${ok} Pero el correo no salió: revisa la bitácora.` });
         else if (r?.driveError) setMensaje({ ok: false, texto: `${ok} Pero no se pudo guardar en Drive: ${r.driveError}` });

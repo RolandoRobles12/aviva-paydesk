@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   adjuntoDe,
+  cerrarDesde,
   cierreVentana,
   conFirma,
   estadoDe,
@@ -120,5 +121,19 @@ describe("archivos que se mandan desde la bandeja", () => {
     expect(!audio.ok && audio.error).toMatch(/HubSpot/);
     expect(revisarArchivo("programa.exe", "application/x-msdownload", MB)).toMatchObject({ ok: false });
     expect(revisarArchivo("animacion.gif", "image/gif", MB)).toMatchObject({ ok: false });
+  });
+});
+
+describe("cerrar conversaciones", () => {
+  const ahora = Date.UTC(2026, 11, 15, 18);
+  const hora = 3600 * 1000;
+  it("no se cierra si la tienda escribió en los últimos 2 días", () => {
+    expect(cerrarDesde(ahora - hora, ahora)).toBe(ahora + 47 * hora);
+    expect(cerrarDesde(ahora - 47 * hora, ahora)).toBe(ahora + hora);
+  });
+  it("se cierra pasados 2 días sin mensajes de la tienda, o si nunca escribió", () => {
+    expect(cerrarDesde(ahora - 48 * hora, ahora)).toBeNull();
+    expect(cerrarDesde(ahora - 5 * 24 * hora, ahora)).toBeNull();
+    expect(cerrarDesde(null, ahora)).toBeNull();
   });
 });

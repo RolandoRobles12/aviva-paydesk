@@ -369,6 +369,7 @@ function Conversacion({
     );
   }
 
+  const sinCerrar = !!hilo.cerrarDesdeMs && hilo.cerrarDesdeMs > Date.now();
   const cierraPronto = hilo.ventanaAbierta && hilo.cierreVentanaMs && hilo.cierreVentanaMs - Date.now() < 3 * 3600 * 1000;
   let anterior: MensajeLocal | null = null;
 
@@ -426,7 +427,12 @@ function Conversacion({
           <button
             type="button"
             className="wa-boton-texto"
-            disabled={ocupado}
+            disabled={ocupado || (hilo.estado === "OPEN" && sinCerrar)}
+            title={
+              hilo.estado === "OPEN" && sinCerrar
+                ? `La tienda escribió en los últimos 2 días. Se puede cerrar en ${duracion(hilo.cerrarDesdeMs! - Date.now())}.`
+                : undefined
+            }
             onClick={() =>
               hilo.estado === "OPEN"
                 ? accion("adminBandejaEstado", { estado: "CLOSED" }, "Conversación cerrada en HubSpot.")

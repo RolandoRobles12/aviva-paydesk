@@ -177,12 +177,12 @@ function NuevoExpediente({ onClose }: { onClose: () => void }) {
     setGuardando(true);
     setError(null);
     try {
-      const r = await llamar<{ id: string; correoEnviado: boolean; whatsappEnviado: boolean; whatsappAviso: string | null }>("adminKycCrear", {
+      const r = await llamar<{ id: string; correoEnviado: boolean; whatsappEnviado: boolean; whatsappAviso: string | null; whatsappEnEspera: boolean }>("adminKycCrear", {
         contacto: { nombre: f.nombre, email: f.email, telefono: f.telefono },
         enviarInvitacion: true,
       });
       navigate(`/admin/expedientes/${r.id}`, {
-        state: { correoEnviado: r.correoEnviado, whatsappEnviado: r.whatsappEnviado, whatsappAviso: r.whatsappAviso, recienCreado: true },
+        state: { correoEnviado: r.correoEnviado, whatsappEnviado: r.whatsappEnviado, whatsappAviso: r.whatsappAviso, whatsappEnEspera: r.whatsappEnEspera, recienCreado: true },
       });
     } catch (err) {
       setError(mensajeError(err));

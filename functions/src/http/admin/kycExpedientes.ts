@@ -17,7 +17,7 @@ import { expedientes, nombreTienda, nuevoToken, porId, venceEnDias } from "../..
 import { claveNombre, FOLIO_VALIDO, normalizarFolio, tiendaParaConcesionario } from "../../kyc/expedientes/folio";
 import { normalizarTelefono } from "../../kyc/expedientes/contacto";
 import { avisarPorWhatsapp } from "../../kyc/whatsapp";
-import { COL as COL_BANDEJA } from "../../bandeja/config";
+import { conversacionDeExpediente } from "../../bandeja/enviar";
 import { driveConfigurado, renombrarCarpetaTienda } from "../../kyc/drive";
 import { reevaluarExpediente } from "../../kyc/expedientes/evaluate";
 import { tipoPersonaValido } from "../../kyc/expedientes/sanitize";
@@ -101,6 +101,8 @@ interface ResultadoInvitacion {
   whatsappEnviado: boolean;
   /** Por qué no salió el WhatsApp, o un aviso (el contacto de HubSpot tiene otro teléfono). */
   whatsappAviso: string | null;
+  /** El WhatsApp espera a que la tienda escriba (pasaron más de 24 h desde su último mensaje). */
+  whatsappEnEspera: boolean;
 }
 
 /** La invitación por correo y por WhatsApp (la plantilla la manda un workflow de HubSpot; ver kyc/whatsapp.ts). */
@@ -114,7 +116,7 @@ async function mandarInvitacion(id: string, exp: Expediente): Promise<ResultadoI
   });
   const correoEnviado = await enviarYRegistrar(id, "invitacion", correo, exp.contacto.email);
   const w = await avisarPorWhatsapp(id, exp, "invitacion", url);
-  return { correoEnviado, whatsappEnviado: w.enviado, whatsappAviso: w.aviso };
+  return { correoEnviado, whatsappEnviado: w.enviado, whatsappAviso: w.aviso, whatsappEnEspera: w.enEspera };
 }
 
 export const adminKycCrear = onCall(OPCIONES, async (request) => {
@@ -168,7 +170,7 @@ export const adminKycCrear = onCall(OPCIONES, async (request) => {
   const creado = (await ref.get()).data() as Expediente;
   const invitado: ResultadoInvitacion = data.enviarInvitacion
     ? await mandarInvitacion(ref.id, creado)
-    : { correoEnviado: false, whatsappEnviado: false, whatsappAviso: null };
+    : { correoEnviado: false, whatsappEnviado: false, whatsappAviso: null, whatsappEnEspera: false };
   return { id: ref.id, link: urlFormulario(creado.formToken), ...invitado };
 });
 
@@ -219,7 +221,7 @@ export const adminKycRecordatorio = onCall(OPCIONES, async (request) => {
     mensaje: "Se envió un recordatorio al concesionario",
     actor: actorAdmin(user),
   });
-  return { correoEnviado: ok, whatsappEnviado: w.enviado, whatsappAviso: w.aviso };
+  return { correoEnviado: ok, whatsappEnviado: w.enviado, whatsappAviso: w.aviso, whatsappEnEspera: w.enEspera };
 });
 
 const ActualizarSchema = z.object({
@@ -395,20 +397,10 @@ export const adminKycListar = onCall(OPCIONES, async (request) => {
 });
 
 /** Un expediente completo para revisarlo: datos, documentos, bitácora y el formulario vigente. */
-/**
- * La conversación de WhatsApp del concesionario en la bandeja (para «Abrir chat»):
- * la del contacto de HubSpot del expediente o la ligada al expediente o a su tienda.
- * Si hay varias, la más reciente. null si todavía no escribe ni se le ha escrito.
- */
+/** La conversación de WhatsApp del concesionario en la bandeja (para «Abrir chat»). */
 async function conversacion(expedienteId: string, exp: Expediente): Promise<{ threadId: string; ultimoMs: number } | null> {
-  const hilos = db.collection(COL_BANDEJA.hilos);
-  const consultas = [hilos.where("tienda.id", "in", [expedienteId, ...(exp.concesionarioId ? [exp.concesionarioId] : [])]).limit(20).get()];
-  if (exp.hubspotContactoId) consultas.push(hilos.where("contactoId", "==", exp.hubspotContactoId).limit(20).get());
-  const docs = (await Promise.all(consultas)).flatMap((q) => q.docs);
-  const mejor = docs
-    .map((d) => ({ threadId: d.id, ultimoMs: Number(d.data().ultimoMs ?? 0) }))
-    .sort((a, b) => b.ultimoMs - a.ultimoMs)[0];
-  return mejor ?? null;
+  const h = await conversacionDeExpediente(expedienteId, exp);
+  return h ? { threadId: h.id, ultimoMs: h.ultimoMs } : null;
 }
 
 export const adminKycDetalle = onCall(OPCIONES, async (request) => {

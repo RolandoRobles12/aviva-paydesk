@@ -10,9 +10,11 @@ import { CONCESIONARIO, logActivity } from "../kyc/lib/activityLog";
 import { procesarSubida, SlotInvalidoError } from "../kyc/subida";
 import { ArchivosInvalidosError, unirArchivos } from "../http/unirArchivos";
 import { COL, type ConfigBandeja } from "./config";
-import { enviarMensaje, urlArchivo } from "./hubspot";
+import { urlArchivo } from "./hubspot";
+import { BOT, enviarTexto } from "./enviar";
+import { expedienteDeConversacion } from "../kyc/whatsapp";
 import { hiloRef, type HiloBandeja } from "./sync";
-import { mensajeDe, vistaPrevia, type MensajeBandeja } from "./tipos";
+import type { MensajeBandeja } from "./tipos";
 import { interpretar } from "./botIntencion";
 import {
   necesitaInterpretar,
@@ -37,7 +39,6 @@ import {
  *   escriba «menú»;
  * - mientras alguien lo pausó desde la bandeja.
  */
-export const BOT = { email: "bot", nombre: "Asistente de Aviva" } as const;
 
 const PAUSA_HUMANO_MS = 12 * 3600 * 1000;
 const PAUSA_PERSONA_MS = 24 * 3600 * 1000;
@@ -105,18 +106,6 @@ export async function atenderPendientes(cfg: ConfigBandeja): Promise<{ atendidas
   return { atendidas };
 }
 
-/** El expediente de la conversación: el ligado, o el de la tienda ya dada de alta. */
-async function expedienteDe(hilo: HiloBandeja): Promise<{ id: string; exp: Expediente } | null> {
-  if (!hilo.tienda) return null;
-  if (hilo.tienda.tipo === "expediente") {
-    const s = await expedientes().doc(hilo.tienda.id).get();
-    return s.exists ? { id: s.id, exp: s.data() as Expediente } : null;
-  }
-  const q = await expedientes().where("concesionarioId", "==", hilo.tienda.id).limit(5).get();
-  const d = q.docs.find((x) => (x.data() as Expediente).estado !== "cancelado");
-  return d ? { id: d.id, exp: d.data() as Expediente } : null;
-}
-
 async function atenderHilo(hilo: HiloBandeja, cfg: ConfigBandeja, desde: number): Promise<boolean> {
   const ref = botRef(hilo.id);
   const ahora = Date.now();
@@ -160,7 +149,7 @@ async function atenderHilo(hilo: HiloBandeja, cfg: ConfigBandeja, desde: number)
     return false;
   }
 
-  const ligado = await expedienteDe(hilo);
+  const ligado = await expedienteDeConversacion(hilo);
   // Con el convenio firmado la tienda ya opera y habla de otras cosas: el asistente solo atiende si hay documentos por actualizar.
   const firmadoSinPendientes = ligado?.exp.estado === "firmado" && !ligado.exp.actualizacion?.slots?.length;
   if (!ligado || !ESTADOS_ATENDIDOS.has(ligado.exp.estado) || firmadoSinPendientes) {
@@ -191,14 +180,14 @@ async function atenderHilo(hilo: HiloBandeja, cfg: ConfigBandeja, desde: number)
       break;
     }
     if (r.accion?.tipo === "subir") {
-      await responderEnHilo(hilo, cfg, textos.join("\n\n"));
+      await enviarTexto(hilo, cfg, textos.join("\n\n"));
       textos = [];
       textos.push(await subir(expedienteId, r.accion, ctx));
       ctx = await contexto(expedienteId, (await expedientes().doc(expedienteId).get()).data() as Expediente);
       textos.push(textoMenu(ctx.nombre, false));
     }
   }
-  if (textos.length) await responderEnHilo(hilo, cfg, textos.join("\n\n"));
+  if (textos.length) await enviarTexto(hilo, cfg, textos.join("\n\n"));
   if (leido) await hiloRef(hilo.id).update({ leidoMs: Math.max(Date.now(), hilo.ultimoMs), noLeidos: 0 });
   await guardar({ paso, procesadoHastaMs: hasta, pausadoHastaMs, pausadoPor: pausadoHastaMs ? null : previo.pausadoPor });
   return true;
@@ -356,33 +345,4 @@ async function subir(expedienteId: string, accion: Extract<AccionBot, { tipo: "s
     logger.error(`bot: falló la subida de ${doc.slotId} del expediente ${expedienteId}`, err);
     return `No pude guardar *${doc.nombre}* por un problema de nuestro lado. Intenta de nuevo en unos minutos o súbelo desde tu enlace:\n${ctx.enlace}`;
   }
-}
-
-/** Manda un mensaje del bot y lo deja en el espejo, a nombre del asistente. */
-async function responderEnHilo(hilo: HiloBandeja, cfg: ConfigBandeja, texto: string): Promise<void> {
-  if (!texto.trim()) return;
-  const enviado = await enviarMensaje(hilo.id, {
-    texto: texto.slice(0, 4000),
-    remitenteActorId: cfg.remitenteActorId,
-    canalId: hilo.canalId || cfg.canalId,
-    cuentaCanalId: hilo.cuentaCanalId || cfg.cuentaCanalId,
-  });
-  const ahora = Date.now();
-  const mensaje: MensajeBandeja = {
-    ...(mensajeDe(enviado) ?? {
-      id: String(enviado.id),
-      direccion: "saliente" as const,
-      texto,
-      elMs: ahora,
-      estado: "enviado" as const,
-      error: null,
-      remitente: null,
-      telefono: null,
-      adjuntos: [],
-    }),
-    enviadoPor: { ...BOT },
-  };
-  const ref = hiloRef(hilo.id);
-  await ref.collection("mensajes").doc(mensaje.id).set(mensaje, { merge: true });
-  await ref.update({ ultimoMs: Math.max(hilo.ultimoMs, mensaje.elMs), ultimaDireccion: "saliente", vistaPrevia: vistaPrevia(mensaje) });
 }

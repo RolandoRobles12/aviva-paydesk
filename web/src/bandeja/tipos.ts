@@ -40,6 +40,8 @@ export interface Hilo {
   plantilla: { solicitadaMs: number; por: string } | null;
   ventanaAbierta: boolean;
   cierreVentanaMs: number | null;
+  /** Desde cuándo se puede cerrar (la tienda lleva 2 días sin escribir), o null si ya se puede. */
+  cerrarDesdeMs: number | null;
 }
 
 export interface RespuestaHilos {

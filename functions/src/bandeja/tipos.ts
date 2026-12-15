@@ -30,6 +30,20 @@ export function cierreVentana(ultimoEntranteMs: number | null | undefined, ahora
   return ventanaAbierta(ultimoEntranteMs, ahora) ? ultimoEntranteMs! + VENTANA_MS - MARGEN_VENTANA_MS : null;
 }
 
+/**
+ * Una conversación solo se cierra cuando la tienda lleva 2 días sin escribir: antes,
+ * cerrarla deja a la tienda hablándole a una conversación que nadie ve. Si la tienda
+ * nunca ha escrito (solo salió la plantilla), se puede cerrar.
+ */
+export const SIN_ACTIVIDAD_PARA_CERRAR_MS = 48 * 3600 * 1000;
+
+/** Desde cuándo se puede cerrar la conversación (ms), o null si ya se puede. */
+export function cerrarDesde(ultimoEntranteMs: number | null | undefined, ahora = Date.now()): number | null {
+  if (!ultimoEntranteMs) return null;
+  const desde = ultimoEntranteMs + SIN_ACTIVIDAD_PARA_CERRAR_MS;
+  return desde > ahora ? desde : null;
+}
+
 /** WhatsApp no acepta mensajes de más de 4096 caracteres. */
 export const MAX_TEXTO = 4096;
 
