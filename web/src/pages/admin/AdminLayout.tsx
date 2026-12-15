@@ -22,6 +22,7 @@ interface ItemMenu {
 const DIA_A_DIA: ItemMenu[] = [
   { to: "/admin/solicitudes", label: "Solicitudes" },
   { to: "/admin/revision", label: "Revisión de documentos", conteo: "revisiones" },
+  { to: "/admin/bandeja", label: "Bandeja de WhatsApp" },
   { to: "/admin/tiendas", label: "Tiendas" },
   { to: "/admin/expedientes", label: "Expedientes KYC" },
   { to: "/admin/vales", label: "Vales", incluye: ["/admin/reporte-vales"] },
@@ -34,6 +35,7 @@ const CONFIGURACION: ItemMenu[] = [
   { to: "/admin/notificaciones", label: "Avisos en Slack" },
   { to: "/admin/correo", label: "Correo de Paydesk" },
   { to: "/admin/kyc-config", label: "Expedientes KYC" },
+  { to: "/admin/bandeja-config", label: "Bandeja de WhatsApp" },
   { to: "/admin/etapas", label: "Etapas del crédito" },
   {
     to: "/admin/diccionario",

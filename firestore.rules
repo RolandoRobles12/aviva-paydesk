@@ -156,5 +156,19 @@ service cloud.firestore {
     match /paydesk_kyc_zapsign_simulado/{id} {
       allow read, write: if false;
     }
+
+    // Bandeja de WhatsApp: espejo de la bandeja de Conversaciones de HubSpot
+    // (teléfonos y mensajes de las tiendas). Solo las funciones adminBandeja*.
+    // Ver functions/src/bandeja/.
+    match /paydesk_bandeja_hilos/{threadId} {
+      allow read, write: if false;
+
+      match /mensajes/{mensajeId} {
+        allow read, write: if false;
+      }
+    }
+    match /paydesk_bandeja_contactos/{contactoId} {
+      allow read, write: if false;
+    }
   }
 }

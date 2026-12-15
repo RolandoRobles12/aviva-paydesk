@@ -135,6 +135,19 @@ export {
 } from "./http/admin/kycConfig";
 export { kycDiario } from "./programadas/kycDiario";
 
+// --- Bandeja de WhatsApp (bandeja/; ver docs/ARCHITECTURE.md, "Bandeja de WhatsApp") ---
+export {
+  adminBandejaHilos,
+  adminBandejaHilo,
+  adminBandejaEnviar,
+  adminBandejaPlantilla,
+  adminBandejaEstado,
+  adminBandejaAdjunto,
+  adminBandejaLigarTienda,
+  adminBandejaGetConfig,
+  adminBandejaSetConfig,
+} from "./http/admin/bandeja";
+
 // Tareas programadas
 export { sincronizacionPeriodica } from "./programadas/sincronizacionPeriodica";
 export { recordatorioRevisiones } from "./programadas/recordatorioRevisiones";

@@ -49,6 +49,8 @@ import { ExpedientePage } from "./pages/kyc/ExpedientePage";
 import { ExpedientesKycPage } from "./pages/admin/kyc/ExpedientesKycPage";
 import { ExpedienteKycPage } from "./pages/admin/kyc/ExpedienteKycPage";
 import { ConfigKycPage } from "./pages/admin/kyc/ConfigKycPage";
+import { BandejaPage } from "./pages/admin/BandejaPage";
+import { BandejaConfigPage } from "./pages/admin/BandejaConfigPage";
 
 function soloSuper(pagina: React.ReactNode) {
   return <SoloSuperAdmin>{pagina}</SoloSuperAdmin>;
@@ -164,6 +166,7 @@ export function App() {
         <Route path="uso/grabaciones/:sesionId" element={<UsoGrabacionPage />} />
         <Route path="expedientes" element={<ExpedientesKycPage />} />
         <Route path="expedientes/:id/:seccion?" element={<ExpedienteKycPage />} />
+        <Route path="bandeja/:threadId?" element={<BandejaPage />} />
 
         {/* Configuración: solo super admins */}
         <Route path="ocr" element={soloSuper(<OcrPage />)} />
@@ -178,6 +181,7 @@ export function App() {
         <Route path="estado" element={soloSuper(<EstadoPage />)} />
         <Route path="bitacora" element={soloSuper(<BitacoraPage />)} />
         <Route path="kyc-config/:seccion?" element={soloSuper(<ConfigKycPage />)} />
+        <Route path="bandeja-config" element={soloSuper(<BandejaConfigPage />)} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

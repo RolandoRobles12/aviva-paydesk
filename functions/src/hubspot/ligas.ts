@@ -53,3 +53,16 @@ export async function urlDealHubspot(dealId: string): Promise<string | null> {
     return null;
   }
 }
+
+/** La conversación en la bandeja de HubSpot (Conversaciones), o `null` si no se pudo saber el portal. */
+export async function urlHiloHubspot(threadId: string): Promise<string | null> {
+  try {
+    cuenta ??= pedirCuenta();
+    const c = await cuenta;
+    return `https://${c.uiDomain}/live-messages/${encodeURIComponent(c.portalId)}/inbox/${encodeURIComponent(threadId)}`;
+  } catch (err) {
+    cuenta = null;
+    logger.error("urlHiloHubspot: no se pudo obtener el portal de HubSpot", err);
+    return null;
+  }
+}

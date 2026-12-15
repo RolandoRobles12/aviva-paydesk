@@ -1,0 +1,364 @@
+import { onCall, HttpsError, type CallableRequest } from "firebase-functions/v2/https";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { logger } from "firebase-functions/v2";
+import { z } from "zod";
+import { assertAdmin, assertSuperAdmin, type AdminCaller } from "../../auth/adminGuard";
+import { limitar } from "../../auth/rateLimit";
+import { getAdminRosterEntry } from "../../firestore/adminsRepository";
+import { getConcesionario } from "../../firestore/concesionariosRepository";
+import { conBitacora } from "../../firestore/bitacoraConfig";
+import { urlHiloHubspot } from "../../hubspot/ligas";
+import { nombreTienda } from "../../kyc/expedientes/folio";
+import { COL, configRef, estadoRef, faltantes, leerConfig, type ConfigBandeja } from "../../bandeja/config";
+import {
+  actualizarContacto,
+  cambiarEstadoHilo,
+  enviarMensaje,
+  ErrorHubspot,
+  leerActor,
+  listarBandejas,
+  listarCuentasWhatsapp,
+  urlArchivo,
+} from "../../bandeja/hubspot";
+import { estadoSync, hiloRef, sincronizarBandeja, sincronizarHilo, type HiloBandeja, type TiendaLigada } from "../../bandeja/sync";
+import { cierreVentana, conFirma, MAX_TEXTO, mensajeDe, ventanaAbierta, vistaPrevia, type MensajeBandeja } from "../../bandeja/tipos";
+
+/**
+ * Bandeja de WhatsApp en el panel (/admin/bandeja): el equipo de Aviva conversa
+ * con las tiendas. Cualquier admin la usa; la configuración es de super admins.
+ * Ver bandeja/tipos.ts y docs/ARCHITECTURE.md, «Bandeja de WhatsApp».
+ */
+const OPCIONES = { region: "us-central1", secrets: ["HUBSPOT_PRIVATE_APP_TOKEN"] };
+
+function parse<T>(schema: z.ZodType<T>, data: unknown): T {
+  const r = schema.safeParse(data);
+  if (!r.success) throw new HttpsError("invalid-argument", r.error.issues[0]?.message ?? "Datos inválidos.");
+  return r.data;
+}
+
+/** Un error de HubSpot, en palabras para quien usa la bandeja. */
+function errorHubspot(err: unknown, accion: string): never {
+  if (err instanceof HttpsError) throw err;
+  logger.error(`bandeja: ${accion}`, err);
+  if (err instanceof ErrorHubspot && (err.status === 401 || err.status === 403))
+    throw new HttpsError(
+      "failed-precondition",
+      `HubSpot no dio permiso para ${accion}. Revisa que el private app de Paydesk tenga los permisos de Conversaciones.`,
+    );
+  throw new HttpsError("unavailable", `No se pudo ${accion} en HubSpot. Intenta de nuevo en un momento.`);
+}
+
+async function configLista(): Promise<ConfigBandeja> {
+  const cfg = await leerConfig();
+  const f = faltantes(cfg);
+  if (f.length)
+    throw new HttpsError("failed-precondition", `La bandeja no está configurada: falta ${f.join(", ")}. Un super admin la configura en Configuración → Bandeja de WhatsApp.`);
+  return cfg;
+}
+
+async function hiloExistente(threadId: string): Promise<HiloBandeja> {
+  const snap = await hiloRef(threadId).get();
+  if (!snap.exists) throw new HttpsError("not-found", "No encontramos esa conversación.");
+  return snap.data() as HiloBandeja;
+}
+
+/** Lo que la pantalla necesita de un hilo, con la ventana de 24 h ya calculada. */
+function vista(h: HiloBandeja, ahora = Date.now()) {
+  return { ...h, ventanaAbierta: ventanaAbierta(h.ultimoEntranteMs, ahora), cierreVentanaMs: cierreVentana(h.ultimoEntranteMs, ahora) };
+}
+
+async function nombreDe(caller: AdminCaller): Promise<string | null> {
+  const r = await getAdminRosterEntry(caller.uid).catch(() => null);
+  return r?.displayName?.trim() || caller.email?.split("@")[0] || null;
+}
+
+const ThreadId = z.string().regex(/^\d{1,30}$/, "Conversación inválida.");
+
+// --- Lista de conversaciones ---
+
+export const adminBandejaHilos = onCall({ ...OPCIONES, timeoutSeconds: 300 }, async (request) => {
+  assertAdmin(request);
+  const cfg = await leerConfig();
+  const f = faltantes(cfg);
+  if (f.length) return { configurada: false, faltantes: f, hilos: [], sync: null };
+
+  let syncError: string | null = null;
+  try {
+    await sincronizarBandeja(cfg);
+  } catch (err) {
+    syncError = err instanceof ErrorHubspot && (err.status === 401 || err.status === 403)
+      ? "HubSpot no dio permiso de leer la bandeja: revisa los permisos de Conversaciones del private app."
+      : "No se pudo traer lo nuevo de HubSpot; se muestra lo último que se guardó.";
+    logger.error("bandeja: falló la sincronización", err);
+  }
+  const [snap, estado] = await Promise.all([
+    getFirestore().collection(COL.hilos).orderBy("ultimoMs", "desc").limit(300).get(),
+    estadoSync(),
+  ]);
+  const ahora = Date.now();
+  return {
+    configurada: true,
+    faltantes: [],
+    hilos: snap.docs.map((d) => vista(d.data() as HiloBandeja, ahora)),
+    sync: { ultimaMs: estado.ultimaMs ?? null, error: syncError ?? estado.error ?? null },
+  };
+});
+
+// --- Una conversación ---
+
+export const adminBandejaHilo = onCall({ ...OPCIONES, timeoutSeconds: 120 }, async (request) => {
+  assertAdmin(request);
+  const { threadId, marcarLeido } = parse(
+    z.object({ threadId: ThreadId, marcarLeido: z.boolean().default(true) }),
+    request.data,
+  );
+  const cfg = await configLista();
+  const ref = hiloRef(threadId);
+  let hilo = (await ref.get()).data() as HiloBandeja | undefined;
+  let syncError: string | null = null;
+  // Mientras la conversación está abierta en pantalla se pregunta cada pocos segundos: a HubSpot, como mucho cada 3 s.
+  if (!hilo || Date.now() - (hilo.sincronizadoMs ?? 0) > 3000) {
+    try {
+      hilo = (await sincronizarHilo(threadId, cfg)) ?? hilo;
+    } catch (err) {
+      if (!hilo) errorHubspot(err, "abrir la conversación");
+      syncError = "No se pudo traer lo nuevo de HubSpot; se muestra lo último que se guardó.";
+      logger.warn(`bandeja: no se pudo sincronizar el hilo ${threadId}`, err);
+    }
+  }
+  if (!hilo) throw new HttpsError("not-found", "Esa conversación no es del WhatsApp de tiendas.");
+  if (marcarLeido && (hilo.noLeidos > 0 || hilo.leidoMs < hilo.ultimoMs)) {
+    const leidoMs = Math.max(Date.now(), hilo.ultimoMs);
+    await ref.update({ leidoMs, noLeidos: 0 });
+    hilo = { ...hilo, leidoMs, noLeidos: 0 };
+  }
+  const snap = await ref.collection("mensajes").orderBy("elMs", "desc").limit(400).get();
+  return {
+    hilo: vista(hilo),
+    mensajes: snap.docs.map((d) => d.data() as MensajeBandeja).reverse(),
+    urlHubspot: await urlHiloHubspot(threadId),
+    plantillaDisponible: !!cfg.propiedadPlantilla,
+    syncError,
+  };
+});
+
+// --- Responder ---
+
+export const adminBandejaEnviar = onCall({ ...OPCIONES, timeoutSeconds: 60 }, async (request) => {
+  const caller = assertAdmin(request);
+  const { threadId, texto } = parse(
+    z.object({
+      threadId: ThreadId,
+      texto: z.string().trim().min(1, "Escribe un mensaje.").max(MAX_TEXTO, `El mensaje pasa de ${MAX_TEXTO} caracteres.`),
+    }),
+    request.data,
+  );
+  await limitar("bandejaEnviar", caller.uid, { max: 60, ventanaSeg: 600 });
+  const cfg = await configLista();
+  // La ventana se revisa con lo último de HubSpot, no con lo que tenía la pantalla.
+  let hilo: HiloBandeja | null;
+  try {
+    hilo = await sincronizarHilo(threadId, cfg);
+  } catch (err) {
+    errorHubspot(err, "revisar la conversación antes de enviar");
+  }
+  if (!hilo) throw new HttpsError("not-found", "Esa conversación no es del WhatsApp de tiendas.");
+  if (!ventanaAbierta(hilo.ultimoEntranteMs))
+    throw new HttpsError(
+      "failed-precondition",
+      "Pasaron más de 24 horas desde el último mensaje de la tienda: WhatsApp solo deja mandar una plantilla. Usa «Enviar plantilla».",
+    );
+
+  const nombre = await nombreDe(caller);
+  let enviado;
+  try {
+    enviado = await enviarMensaje(threadId, {
+      texto: cfg.firmar ? conFirma(texto, nombre) : texto,
+      remitenteActorId: cfg.remitenteActorId,
+      canalId: hilo.canalId || cfg.canalId,
+      cuentaCanalId: hilo.cuentaCanalId || cfg.cuentaCanalId,
+    });
+  } catch (err) {
+    errorHubspot(err, "enviar el mensaje");
+  }
+  const ahora = Date.now();
+  const base = mensajeDe(enviado);
+  const mensaje: MensajeBandeja = {
+    ...(base ?? {
+      id: String(enviado.id),
+      direccion: "saliente" as const,
+      texto: cfg.firmar ? conFirma(texto, nombre) : texto,
+      elMs: ahora,
+      estado: "enviado" as const,
+      error: null,
+      remitente: null,
+      telefono: null,
+      adjuntos: [],
+    }),
+    enviadoPor: { email: caller.email ?? caller.uid, nombre },
+  };
+  const ref = hiloRef(threadId);
+  await ref.collection("mensajes").doc(mensaje.id).set(mensaje, { merge: true });
+  await ref.update({
+    ultimoMs: Math.max(hilo.ultimoMs, mensaje.elMs),
+    ultimaDireccion: "saliente",
+    vistaPrevia: vistaPrevia(mensaje),
+    leidoMs: Math.max(hilo.leidoMs, mensaje.elMs),
+    noLeidos: 0,
+  });
+  return { mensaje };
+});
+
+// --- Plantilla (ventana de 24 h cerrada) ---
+
+export const adminBandejaPlantilla = onCall(OPCIONES, async (request) => {
+  const caller = assertAdmin(request);
+  const { threadId } = parse(z.object({ threadId: ThreadId }), request.data);
+  await limitar("bandejaPlantilla", caller.uid, { max: 20, ventanaSeg: 3600 });
+  const cfg = await configLista();
+  if (!cfg.propiedadPlantilla)
+    throw new HttpsError("failed-precondition", "No hay plantilla configurada. Un super admin la configura en Configuración → Bandeja de WhatsApp.");
+  const hilo = await hiloExistente(threadId);
+  if (!hilo.contactoId) throw new HttpsError("failed-precondition", "La conversación no tiene un contacto de HubSpot ligado.");
+  if (ventanaAbierta(hilo.ultimoEntranteMs))
+    throw new HttpsError("failed-precondition", "La ventana de 24 horas sigue abierta: puedes escribir normal.");
+  if (hilo.plantilla && Date.now() - hilo.plantilla.solicitadaMs < 10 * 60 * 1000)
+    throw new HttpsError("failed-precondition", "Ya se pidió la plantilla hace menos de 10 minutos. Espera a que llegue o a que la tienda conteste.");
+  try {
+    await actualizarContacto(hilo.contactoId, { [cfg.propiedadPlantilla]: new Date().toISOString() });
+  } catch (err) {
+    if (err instanceof ErrorHubspot && err.status === 400)
+      throw new HttpsError(
+        "failed-precondition",
+        `HubSpot no aceptó la propiedad «${cfg.propiedadPlantilla}» del contacto. Revisa que exista (texto de una línea).`,
+      );
+    errorHubspot(err, "pedir la plantilla");
+  }
+  const plantilla = { solicitadaMs: Date.now(), por: caller.email ?? caller.uid };
+  await hiloRef(threadId).update({ plantilla });
+  return { plantilla };
+});
+
+// --- Cerrar / reabrir, archivos, tienda ---
+
+export const adminBandejaEstado = onCall(OPCIONES, async (request) => {
+  assertAdmin(request);
+  const { threadId, estado } = parse(z.object({ threadId: ThreadId, estado: z.enum(["OPEN", "CLOSED"]) }), request.data);
+  await hiloExistente(threadId);
+  try {
+    await cambiarEstadoHilo(threadId, estado);
+  } catch (err) {
+    errorHubspot(err, estado === "CLOSED" ? "cerrar la conversación" : "reabrir la conversación");
+  }
+  await hiloRef(threadId).update({ estado });
+  return { estado };
+});
+
+export const adminBandejaAdjunto = onCall(OPCIONES, async (request) => {
+  const caller = assertAdmin(request);
+  const { threadId, mensajeId, fileId } = parse(
+    z.object({ threadId: ThreadId, mensajeId: z.string().min(1).max(100), fileId: z.string().min(1).max(100) }),
+    request.data,
+  );
+  await limitar("bandejaAdjunto", caller.uid, { max: 300, ventanaSeg: 600 });
+  // Solo archivos de esa conversación: la función no abre cualquier archivo de HubSpot.
+  const m = (await hiloRef(threadId).collection("mensajes").doc(mensajeId).get()).data() as MensajeBandeja | undefined;
+  const adjunto = m?.adjuntos?.find((a) => a.fileId === fileId);
+  if (!adjunto) throw new HttpsError("not-found", "No encontramos ese archivo en la conversación.");
+  if (adjunto.url) return { url: adjunto.url };
+  try {
+    return { url: await urlArchivo(fileId) };
+  } catch (err) {
+    errorHubspot(err, "abrir el archivo");
+  }
+});
+
+export const adminBandejaLigarTienda = onCall(OPCIONES, async (request) => {
+  const caller = assertAdmin(request);
+  const { threadId, tienda } = parse(
+    z.object({
+      threadId: ThreadId,
+      tienda: z.object({ tipo: z.enum(["tienda", "expediente"]), id: z.string().min(1).max(200) }).nullable(),
+    }),
+    request.data,
+  );
+  const hilo = await hiloExistente(threadId);
+  let ligada: TiendaLigada | null = null;
+  if (tienda?.tipo === "tienda") {
+    const t = await getConcesionario(tienda.id);
+    if (!t) throw new HttpsError("not-found", "No existe esa tienda en Paydesk.");
+    ligada = { tipo: "tienda", id: tienda.id, nombre: t.nombre, manual: true };
+  } else if (tienda?.tipo === "expediente") {
+    const e = (await getFirestore().collection("paydesk_kyc_expedientes").doc(tienda.id).get()).data();
+    if (!e) throw new HttpsError("not-found", "No existe ese expediente.");
+    ligada = { tipo: "expediente", id: tienda.id, nombre: nombreTienda(e as { numeroTienda: string | null; nombreTienda: string }), manual: true };
+  }
+  // La liga es del contacto: vale para todas sus conversaciones.
+  const db = getFirestore();
+  if (hilo.contactoId) {
+    await db.collection(COL.contactos).doc(hilo.contactoId).set({
+      tienda: ligada,
+      por: caller.email ?? caller.uid,
+      el: FieldValue.serverTimestamp(),
+    });
+    const otros = await db.collection(COL.hilos).where("contactoId", "==", hilo.contactoId).get();
+    const b = db.batch();
+    otros.docs.forEach((d) => b.update(d.ref, { tienda: ligada }));
+    await b.commit();
+  } else {
+    await hiloRef(threadId).update({ tienda: ligada });
+  }
+  return { tienda: ligada };
+});
+
+// --- Configuración (super admins) ---
+
+async function opcionesHubspot(cfg: ConfigBandeja) {
+  const intentar = async <T>(fn: () => Promise<T>): Promise<{ datos: T | null; error: string | null }> => {
+    try {
+      return { datos: await fn(), error: null };
+    } catch (err) {
+      return { datos: null, error: err instanceof Error ? err.message : String(err) };
+    }
+  };
+  const [bandejas, cuentas, actor] = await Promise.all([
+    intentar(listarBandejas),
+    intentar(() => listarCuentasWhatsapp(cfg.canalId)),
+    cfg.remitenteActorId ? intentar(() => leerActor(cfg.remitenteActorId)) : Promise.resolve({ datos: null, error: null }),
+  ]);
+  return { bandejas, cuentas, actor };
+}
+
+export const adminBandejaGetConfig = onCall({ ...OPCIONES, timeoutSeconds: 60 }, async (request: CallableRequest<unknown>) => {
+  assertSuperAdmin(request);
+  const cfg = await leerConfig();
+  const estado = await estadoSync();
+  return {
+    config: cfg,
+    faltantes: faltantes(cfg),
+    sync: { ultimaMs: estado.ultimaMs ?? null, error: estado.error ?? null, pendientes: Object.keys(estado.pendientes ?? {}).length },
+    hubspot: await opcionesHubspot(cfg),
+  };
+});
+
+const ConfigSchema = z.object({
+  inboxId: z.string().trim().max(40).regex(/^\d*$/, "La bandeja es un número."),
+  canalId: z.string().trim().max(20).regex(/^\d*$/, "El canal es un número."),
+  cuentaCanalId: z.string().trim().max(40).regex(/^\d*$/, "La cuenta de WhatsApp es un número."),
+  remitenteActorId: z.string().trim().max(40).regex(/^(A-\d+)?$/, "El usuario que envía se escribe como A-12345."),
+  propiedadPlantilla: z.string().trim().max(100).regex(/^[a-z0-9_]*$/, "El nombre interno de la propiedad va en minúsculas, sin espacios."),
+  firmar: z.boolean(),
+  diasIniciales: z.number().int().min(1).max(90),
+});
+
+export const adminBandejaSetConfig = onCall(OPCIONES, async (request) => {
+  const caller = assertSuperAdmin(request);
+  const nueva = parse(ConfigSchema, request.data);
+  const antes = await leerConfig();
+  await conBitacora(configRef(), caller.email ?? caller.uid, (ref) => ref.set(nueva));
+  // Otra bandeja u otro número: se vuelve a traer desde cero (los últimos `diasIniciales` días).
+  if (antes.inboxId !== nueva.inboxId || antes.cuentaCanalId !== nueva.cuentaCanalId || antes.canalId !== nueva.canalId) {
+    await estadoRef().set({ cursorMs: FieldValue.delete(), pendientes: {} }, { merge: true });
+  }
+  return { ok: true };
+});
