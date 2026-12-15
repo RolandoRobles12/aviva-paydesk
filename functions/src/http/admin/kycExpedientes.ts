@@ -14,6 +14,8 @@ import { fechaLarga, mexicoDateIso } from "../../kyc/lib/mexicoTime";
 import { enviarYRegistrar, urlFormulario } from "../../kyc/correos/notify";
 import { invitacion, recordatorio } from "../../kyc/correos/templates";
 import { expedientes, nombreTienda, nuevoToken, porId, venceEnDias } from "../../kyc/expedientes/repository";
+import { claveNombre, FOLIO_VALIDO, normalizarFolio } from "../../kyc/expedientes/folio";
+import { driveConfigurado, renombrarCarpetaTienda } from "../../kyc/drive";
 import { reevaluarExpediente } from "../../kyc/expedientes/evaluate";
 import { tipoPersonaValido } from "../../kyc/expedientes/sanitize";
 import type { DocumentoSubido, Expediente } from "../../kyc/expedientes/types";
@@ -25,12 +27,34 @@ import type { DocumentoSubido, Expediente } from "../../kyc/expedientes/types";
  */
 const OPCIONES = { region: "us-central1", secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN"] };
 
+/** El folio de la tienda: solo dígitos, o vacío / null para «todavía sin folio». */
+const FolioSchema = z
+  .string()
+  .trim()
+  .refine((v) => v === "" || FOLIO_VALIDO.test(v), "El folio de la tienda son solo dígitos.")
+  .nullable();
+
+/**
+ * Que no haya otro expediente activo para la misma tienda: por folio si lo tiene y,
+ * sin folio, por nombre entre los que tampoco tienen (si no, compartirían carpeta en Drive).
+ */
+async function verificarTiendaUnica(numero: string | null, nombre: string, excepto?: string) {
+  const activos = (await expedientes().where("numeroTienda", "==", numero).get()).docs.filter(
+    (d) => d.id !== excepto && (d.data() as Expediente).estado !== "cancelado",
+  );
+  if (numero && activos.length)
+    throw new HttpsError("already-exists", `Ya hay un expediente activo para la tienda ${numero}.`);
+  if (!numero && activos.some((d) => claveNombre((d.data() as Expediente).nombreTienda) === claveNombre(nombre)))
+    throw new HttpsError(
+      "already-exists",
+      `Ya hay un expediente activo sin folio para una tienda llamada «${nombre}». Si es otra tienda, distínguela en el nombre (por ejemplo, con la colonia o la ciudad).`,
+    );
+}
+
 const CrearSchema = z.object({
   concesionarioId: z.string().optional(),
-  numeroTienda: z
-    .string()
-    .trim()
-    .regex(/^\d{1,6}$/, "El número de tienda son solo dígitos."),
+  /** Opcional: la tienda nueva aún no tiene folio (lo asigna AOS al darla de alta). */
+  numeroTienda: FolioSchema.optional(),
   nombreTienda: z.string().trim().min(1).max(120),
   ciudad: z.string().trim().max(120).default(""),
   modelo: z.enum(["estandar", "tablet"]),
@@ -58,11 +82,8 @@ export const adminKycCrear = onCall(OPCIONES, async (request) => {
   const data = CrearSchema.parse(request.data);
   const email = normalizeEmail(data.contacto.email);
   if (!pareceCorreo(email)) throw new HttpsError("invalid-argument", "El correo del contacto no es válido.");
-  const numero = data.numeroTienda.padStart(4, "0");
-  const dup = await expedientes().where("numeroTienda", "==", numero).get();
-  if (dup.docs.some((d) => (d.data() as Expediente).estado !== "cancelado")) {
-    throw new HttpsError("already-exists", `Ya hay un expediente activo para la tienda ${numero}.`);
-  }
+  const numero = normalizarFolio(data.numeroTienda);
+  await verificarTiendaUnica(numero, data.nombreTienda);
   const tienda = data.concesionarioId ? await getConcesionario(data.concesionarioId) : null;
   if (data.concesionarioId && !tienda) throw new HttpsError("not-found", "No existe esa tienda en Paydesk.");
   const ref = expedientes().doc();
@@ -98,7 +119,7 @@ export const adminKycCrear = onCall(OPCIONES, async (request) => {
   await logActivity({
     expedienteId: ref.id,
     tipo: "expediente_creado",
-    mensaje: `Se creó el expediente de ${numero} ${data.nombreTienda} (${data.modelo})`,
+    mensaje: `Se creó el expediente de ${nombreTienda({ numeroTienda: numero, nombreTienda: data.nombreTienda })}${numero ? "" : " (sin folio todavía)"} (${data.modelo})`,
     actor: actorAdmin(user),
   });
   await reevaluarExpediente(ref.id);
@@ -159,6 +180,10 @@ export const adminKycRecordatorio = onCall(OPCIONES, async (request) => {
 const ActualizarSchema = z.object({
   expedienteId: z.string(),
   nombreTienda: z.string().trim().min(1).max(120).optional(),
+  /** Asignar (o corregir) el folio cuando AOS da de alta la tienda. Vacío o null: quitarlo. */
+  numeroTienda: FolioSchema.optional(),
+  /** Ligar el expediente a la tienda de Paydesk (paydesk_concesionarios) cuando ya existe. null: desligar. */
+  concesionarioId: z.string().min(1).nullable().optional(),
   ciudad: z.string().trim().max(120).optional(),
   modelo: z.enum(["estandar", "tablet"]).optional(),
   contacto: z
@@ -168,28 +193,68 @@ const ActualizarSchema = z.object({
 
 export const adminKycActualizar = onCall(OPCIONES, async (request) => {
   const user = assertAdmin(request);
-  const { expedienteId, ...cambios } = ActualizarSchema.parse(request.data);
+  const { expedienteId, numeroTienda, concesionarioId, ...resto } = ActualizarSchema.parse(request.data);
   const { exp } = await porId(expedienteId);
-  if (cambios.modelo && ["contrato_enviado", "firmado"].includes(exp.estado))
+  if (resto.modelo && ["contrato_enviado", "firmado"].includes(exp.estado))
     throw new HttpsError("failed-precondition", "El convenio ya se envió; no se puede cambiar el modelo.");
-  if (cambios.contacto && !pareceCorreo(cambios.contacto.email))
+  if (resto.contacto && !pareceCorreo(resto.contacto.email))
     throw new HttpsError("invalid-argument", "El correo del contacto no es válido.");
+
+  const cambios: Record<string, unknown> = { ...resto };
+  if (resto.contacto) cambios.contacto = { ...resto.contacto, email: normalizeEmail(resto.contacto.email) };
+  // Al ligarla a la tienda de Paydesk, el folio sale de ahí (el que AOS le pasó a HubSpot) si no se escribió otro.
+  let folio = numeroTienda === undefined ? undefined : normalizarFolio(numeroTienda);
+  if (concesionarioId !== undefined) {
+    if (concesionarioId) {
+      const tienda = await getConcesionario(concesionarioId);
+      if (!tienda) throw new HttpsError("not-found", "No existe esa tienda en Paydesk.");
+      if (folio === undefined && tienda.numero) folio = normalizarFolio(tienda.numero);
+    }
+    cambios.concesionarioId = concesionarioId;
+  }
+  if (folio !== undefined) cambios.numeroTienda = folio;
+
+  const antes = { numeroTienda: exp.numeroTienda ?? null, nombreTienda: exp.nombreTienda };
+  const despues = {
+    numeroTienda: folio === undefined ? antes.numeroTienda : folio,
+    nombreTienda: resto.nombreTienda ?? antes.nombreTienda,
+  };
+  const cambiaNombre = nombreTienda(antes) !== nombreTienda(despues);
+  if (cambiaNombre) await verificarTiendaUnica(despues.numeroTienda, despues.nombreTienda, expedienteId);
+
   await expedientes()
     .doc(expedienteId)
-    .update({
-      ...cambios,
-      ...(cambios.contacto
-        ? { contacto: { ...cambios.contacto, email: normalizeEmail(cambios.contacto.email) } }
-        : {}),
-      actualizadoEl: FieldValue.serverTimestamp(),
-    });
+    .update({ ...cambios, actualizadoEl: FieldValue.serverTimestamp() });
+  const actor = actorAdmin(user);
   await logActivity({
     expedienteId,
     tipo: "expediente_actualizado",
-    mensaje: `Se actualizaron los datos: ${Object.keys(cambios).join(", ")}`,
-    actor: actorAdmin(user),
+    mensaje:
+      antes.numeroTienda !== despues.numeroTienda
+        ? despues.numeroTienda
+          ? `Se asignó el folio de la tienda: ${nombreTienda(despues)}`
+          : `Se quitó el folio de la tienda (era ${antes.numeroTienda})`
+        : `Se actualizaron los datos: ${Object.keys(cambios).join(", ")}`,
+    actor,
   });
-  return { ok: true };
+
+  // La carpeta de Drive ya creada se renombra («Tequila» → «0046 Tequila»); nunca se crea otra.
+  let driveError: string | null = null;
+  if (cambiaNombre && exp.drive?.carpetaId && driveConfigurado()) {
+    try {
+      await renombrarCarpetaTienda(exp.drive.carpetaId, despues);
+    } catch (err) {
+      driveError = err instanceof Error ? err.message : String(err);
+      await logActivity({
+        expedienteId,
+        tipo: "drive_fallo",
+        nivel: "error",
+        mensaje: `No se pudo renombrar la carpeta de Drive a «${nombreTienda(despues)}»: ${driveError}`,
+        actor,
+      });
+    }
+  }
+  return { ok: true, driveError };
 });
 
 export const adminKycCancelar = onCall(OPCIONES, async (request) => {

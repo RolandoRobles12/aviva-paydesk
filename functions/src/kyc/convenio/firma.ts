@@ -5,6 +5,7 @@ import { logActivity, type Actor } from "../lib/activityLog";
 import { notificar } from "../../notificaciones/notificar";
 import { cargarDocumentos } from "../expedientes/evaluate";
 import { expedientes, nombreTienda, porId } from "../expedientes/repository";
+import { prefijoArchivo } from "../expedientes/folio";
 import type { DocumentoSubido, Expediente, FirmanteZapSign } from "../expedientes/types";
 import type { Extraccion } from "../ocr/schemas";
 import { enviarYRegistrar } from "../correos/notify";
@@ -147,12 +148,10 @@ export async function sincronizar(
     await bucket().file(archivo).save(pdf, { contentType: "application/pdf" });
     if (driveConfigurado()) {
       try {
-        const carpetas = exp.drive?.convenioId
-          ? { convenioId: exp.drive.convenioId }
-          : await asegurarCarpetas(exp.numeroTienda, exp.nombreTienda);
+        const carpetas = await asegurarCarpetas(exp);
         driveArchivoId = await subirArchivo(
           carpetas.convenioId,
-          `${exp.numeroTienda} - Convenio Aviva Construrama firmado.pdf`,
+          `${prefijoArchivo(exp)} - Convenio Aviva Construrama firmado.pdf`,
           "application/pdf",
           pdf,
         );
@@ -192,7 +191,7 @@ export async function sincronizar(
   const correo = await firmado({ nombre: exp.contacto.nombre.split(" ")[0], tienda: nombreTienda(exp) });
   if (pdf)
     correo.adjuntos = [
-      { nombre: `Convenio Aviva - ${exp.numeroTienda}.pdf`, tipo: "application/pdf", contenido: pdf },
+      { nombre: `Convenio Aviva - ${prefijoArchivo(exp)}.pdf`, tipo: "application/pdf", contenido: pdf },
     ];
   await enviarYRegistrar(expedienteId, "firmado", correo, destinatarios);
   await notificar({ evento: "kyc_convenio_firmado", expedienteId, tienda: nombreTienda(exp) });

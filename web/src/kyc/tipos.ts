@@ -89,7 +89,8 @@ export type ModeloConvenio = "estandar" | "tablet";
 export interface ExpedienteFila {
   id: string;
   concesionarioId: string | null;
-  numeroTienda: string;
+  /** Folio de la tienda; null mientras AOS no la da de alta. */
+  numeroTienda: string | null;
   nombreTienda: string;
   ciudad: string;
   modelo: ModeloConvenio;
