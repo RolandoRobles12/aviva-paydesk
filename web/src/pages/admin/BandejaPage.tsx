@@ -404,6 +404,25 @@ function Conversacion({
               Abrir en HubSpot
             </a>
           )}
+          {datos?.bot && (
+            <button
+              type="button"
+              className="wa-boton-texto"
+              disabled={ocupado}
+              title={
+                datos.bot.pausado
+                  ? datos.bot.pausadoPor
+                    ? `Lo pausó ${datos.bot.pausadoPor}.`
+                    : "La tienda pidió hablar con una persona."
+                  : "El asistente contesta con un menú. También se calla 12 horas cuando alguien de Aviva escribe aquí."
+              }
+              onClick={() =>
+                accion("adminBandejaBot", { pausar: !datos.bot!.pausado }, datos.bot!.pausado ? "El asistente vuelve a contestar en esta conversación." : "El asistente ya no contesta en esta conversación.")
+              }
+            >
+              {datos.bot.pausado ? "Reactivar asistente" : "Pausar asistente"}
+            </button>
+          )}
           <button
             type="button"
             className="wa-boton-texto"
