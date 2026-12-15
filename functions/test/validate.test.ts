@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { esNombreGenerico, nombreCoincide, normalizar, revisarFechaEntrega, validarAnalisis } from "../src/ocr/validate";
+import { esNombreGenerico, montoCuadra, nombreCoincide, normalizar, revisarFechaEntrega, validarAnalisis } from "../src/ocr/validate";
 import type { AnalisisDocumento } from "../src/ocr/analizar";
 
 const base: AnalisisDocumento = {
@@ -11,6 +11,7 @@ const base: AnalisisDocumento = {
   montoTotal: 11600,
   montoEnLetra: null,
   montos: [10000, 1600, 11600],
+  sumaPartidas: null,
   fechas: ["2025-03-12"],
   fechaEntrega: null,
   tieneFirma: null,
@@ -86,10 +87,16 @@ describe("validarAnalisis", () => {
     expect(fallidas(r)).toContain("tipo");
   });
 
-  it("el comprobante sí exige el nombre del cliente", () => {
-    const r = validarAnalisis({
+  it("el comprobante sin nombre del cliente pide al menos la firma de recibido", () => {
+    const firmado = validarAnalisis({
       tipo: "comprobante",
       analisis: { ...notaEntregada, nombreCliente: null },
+      cliente: "Elda Ortiz Campa",
+    });
+    expect(firmado.estado).toBe("aprobado");
+    const r = validarAnalisis({
+      tipo: "comprobante",
+      analisis: { ...notaEntregada, nombreCliente: null, tieneFirma: null },
       cliente: "Elda Ortiz Campa",
     });
     expect(r.estado).toBe("revisar");
@@ -224,6 +231,54 @@ describe("casos reales que caían en revisión sin motivo", () => {
   });
 });
 
+describe("redondeo: monto capturado y partidas", () => {
+  // Construrama CDG, solicitud 69335324340: la tienda capturó 15,000 (el
+  // crédito) por un total de 15,002.01, y las 8 partidas suman 15,002.00.
+  const cotizacion: AnalisisDocumento = {
+    ...base,
+    nombreCliente: "RAFAEL CATARINO CARDENAS",
+    montoTotal: 15002.01,
+    montoEnLetra: 15002.01,
+    montos: [15002.01],
+    sumaPartidas: 15002,
+    fechas: ["2026-12-10", "2026-12-10"],
+    senalesAlteracion: [
+      "La suma de los importes de las partidas es 15002.00, pero el total impreso y en letra es 15002.01 (diferencia de 1 centavo).",
+    ],
+  };
+  const ctx = { tipo: "cotizacion" as const, cliente: "Rafael Catarino Cardenas Vazquez", montoDeclarado: 15000 };
+
+  it("la cotización de Rafael ya no cae en revisión", () => {
+    const r = validarAnalisis({ ...ctx, analisis: cotizacion });
+    expect(fallidas(r)).toEqual([]);
+    expect(r.estado).toBe("aprobado");
+  });
+
+  it("capturar un poco de menos vale; de más, no", () => {
+    expect(montoCuadra(15000, 15002.01)).toBe(true);
+    expect(montoCuadra(14900, 15002.01)).toBe(true);
+    expect(montoCuadra(14000, 15002.01)).toBe(false);
+    expect(montoCuadra(15003, 15002.01)).toBe(true);
+    expect(montoCuadra(15010, 15002.01)).toBe(false);
+    const deMas = validarAnalisis({ ...ctx, analisis: { ...cotizacion, senalesAlteracion: [] }, montoDeclarado: 15500 });
+    expect(fallidas(deMas)).toEqual(["monto"]);
+  });
+
+  it("las partidas que no suman por más de un peso sí son señal, con las cifras", () => {
+    const r = validarAnalisis({ ...ctx, analisis: { ...cotizacion, sumaPartidas: 13002, senalesAlteracion: [] } });
+    expect(fallidas(r)).toEqual(["alteracion"]);
+    expect(r.reglas.find((x) => x.id === "alteracion")?.detalle).toMatch(/13,002\.00.*15,002\.01/);
+  });
+
+  it("una señal de edición real no se descarta aunque hable de centavos", () => {
+    const r = validarAnalisis({
+      ...ctx,
+      analisis: { ...cotizacion, senalesAlteracion: ["El total tiene otra tipografía; la suma difiere en centavos."] },
+    });
+    expect(fallidas(r)).toEqual(["alteracion"]);
+  });
+});
+
 describe("revisarFechaEntrega", () => {
   const hoy = "2026-12-03";
   it("da un día de margen por la lectura de lo escrito a mano", () => {
@@ -245,7 +300,24 @@ describe("nombres genéricos", () => {
     expect(esNombreGenerico("Juan Publico")).toBe(false);
   });
 
-  it("un comprobante a “PUBLICO EN GENERAL” vale si quien recibió es el cliente", () => {
+  it("también con clave del cliente, RFC genérico o abreviado", () => {
+    for (const n of [
+      "1 - PUBLICO EN GENERAL",
+      "PUBLICO EN GENERAL XAXX010101000",
+      "Público en Gral. (Contado)",
+      "VENTA AL PUBLICO EN GENERAL",
+      "P. EN GENERAL",
+      "CONSUMIDOR FINAL",
+      "CLIENTE MOSTRADOR 001",
+    ]) {
+      expect(esNombreGenerico(n), n).toBe(true);
+    }
+    for (const n of ["Cliente Juan Perez", "General Lopez", "Ventas Ramirez", "Juan P. Garcia"]) {
+      expect(esNombreGenerico(n), n).toBe(false);
+    }
+  });
+
+  it("un comprobante a “PUBLICO EN GENERAL” vale si está firmado y no lo recibió otra persona", () => {
     const comp: AnalisisDocumento = {
       ...base,
       tipoDetectado: "comprobante_de_entrega",
@@ -261,7 +333,23 @@ describe("nombres genéricos", () => {
       cliente: "Juan Pérez López",
       fechaDeclarada: "2025-03-12",
     });
-    expect(fallidas(nadie)).toEqual(["cliente"]);
+    expect(fallidas(nadie)).toEqual([]);
+    expect(nadie.reglas.find((x) => x.id === "cliente")?.detalle).toContain("firmado de recibido");
+    // Sin firma, o recibido por otra persona, sí se revisa.
+    const sinFirma = validarAnalisis({
+      tipo: "comprobante",
+      analisis: { ...comp, nombreRecibe: null, tieneFirma: false },
+      cliente: "Juan Pérez López",
+      fechaDeclarada: "2025-03-12",
+    });
+    expect(fallidas(sinFirma)).toEqual(["firma", "cliente"]);
+    const otro = validarAnalisis({
+      tipo: "comprobante",
+      analisis: { ...comp, nombreRecibe: "Maria Gomez" },
+      cliente: "Juan Pérez López",
+      fechaDeclarada: "2025-03-12",
+    });
+    expect(fallidas(otro)).toEqual(["cliente"]);
   });
 });
 
