@@ -6,6 +6,8 @@ export interface Correo {
   asunto: string;
   texto: string;
   html: string;
+  /** Archivos adjuntos (por ejemplo, el convenio firmado). Opcional. */
+  adjuntos?: { nombre: string; tipo: string; contenido: Buffer }[];
 }
 
 const NOMBRE = "Aviva Paydesk";
@@ -87,13 +89,7 @@ function base64Lineas(s: string): string {
 export function armarMime(de: string, para: string, correo: Correo): string {
   if (/[\r\n]/.test(para) || /[\r\n]/.test(de)) throw new Error("Dirección de correo inválida.");
   const limite = `paydesk-${Date.now().toString(36)}`;
-  return [
-    `From: ${cabecera(NOMBRE)} <${de}>`,
-    `To: ${para}`,
-    `Subject: ${cabecera(correo.asunto)}`,
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/alternative; boundary="${limite}"`,
-    "",
+  const alternativa = [
     `--${limite}`,
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: base64",
@@ -105,6 +101,30 @@ export function armarMime(de: string, para: string, correo: Correo): string {
     "",
     base64Lineas(correo.html),
     `--${limite}--`,
-    "",
-  ].join("\r\n");
+  ];
+  const encabezados = [
+    `From: ${cabecera(NOMBRE)} <${de}>`,
+    `To: ${para}`,
+    `Subject: ${cabecera(correo.asunto)}`,
+    "MIME-Version: 1.0",
+  ];
+  if (!correo.adjuntos?.length) {
+    return [...encabezados, `Content-Type: multipart/alternative; boundary="${limite}"`, "", ...alternativa, ""].join("\r\n");
+  }
+  // Con adjuntos: multipart/mixed que lleva la alternativa (texto y HTML) y luego cada archivo.
+  const mixto = `${limite}-m`;
+  const partes = [...encabezados, `Content-Type: multipart/mixed; boundary="${mixto}"`, "", `--${mixto}`, `Content-Type: multipart/alternative; boundary="${limite}"`, "", ...alternativa];
+  for (const a of correo.adjuntos) {
+    const nombre = a.nombre.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "");
+    partes.push(
+      `--${mixto}`,
+      `Content-Type: ${a.tipo}; name="${nombre}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${nombre}"`,
+      "",
+      a.contenido.toString("base64").replace(/.{76}(?=.)/g, "$&\r\n"),
+    );
+  }
+  partes.push(`--${mixto}--`, "");
+  return partes.join("\r\n");
 }

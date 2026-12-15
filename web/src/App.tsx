@@ -45,6 +45,10 @@ import { ReporteValesPage } from "./pages/admin/ReporteValesPage";
 import { UsoPage } from "./pages/admin/UsoPage";
 import { UsoGrabacionesPage } from "./pages/admin/UsoGrabacionesPage";
 import { UsoGrabacionPage } from "./pages/admin/UsoGrabacionPage";
+import { ExpedientePage } from "./pages/kyc/ExpedientePage";
+import { ExpedientesKycPage } from "./pages/admin/kyc/ExpedientesKycPage";
+import { ExpedienteKycPage } from "./pages/admin/kyc/ExpedienteKycPage";
+import { ConfigKycPage } from "./pages/admin/kyc/ConfigKycPage";
 
 function soloSuper(pagina: React.ReactNode) {
   return <SoloSuperAdmin>{pagina}</SoloSuperAdmin>;
@@ -68,6 +72,10 @@ export function App() {
       {/* Cliente final: sin sesión — el token de la URL es lo que autoriza.
           Es el link que HubSpot le manda por WhatsApp. */}
       <Route path="/vale/:token" element={<ValePage />} />
+
+      {/* Expediente KYC del concesionario: sin sesión, el token del enlace que
+          le llega por correo es lo que autoriza (functions/src/http/kyc/). */}
+      <Route path="/expediente/:token" element={<ExpedientePage />} />
 
       {/* Capacitación abierta, sin sesión: la liga que se le manda a una
           tienda antes de invitarla, y la que abren las ayudas de los
@@ -154,6 +162,8 @@ export function App() {
         <Route path="uso" element={<UsoPage />} />
         <Route path="uso/grabaciones" element={<UsoGrabacionesPage />} />
         <Route path="uso/grabaciones/:sesionId" element={<UsoGrabacionPage />} />
+        <Route path="expedientes" element={<ExpedientesKycPage />} />
+        <Route path="expedientes/:id/:seccion?" element={<ExpedienteKycPage />} />
 
         {/* Configuración: solo super admins */}
         <Route path="ocr" element={soloSuper(<OcrPage />)} />
@@ -167,6 +177,7 @@ export function App() {
         <Route path="administradores" element={soloSuper(<AdminsPage />)} />
         <Route path="estado" element={soloSuper(<EstadoPage />)} />
         <Route path="bitacora" element={soloSuper(<BitacoraPage />)} />
+        <Route path="kyc-config/:seccion?" element={soloSuper(<ConfigKycPage />)} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

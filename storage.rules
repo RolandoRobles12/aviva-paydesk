@@ -16,5 +16,11 @@ service firebase.storage {
     match /paydesk_deals/{dealId}/{allPaths=**} {
       allow read, write: if false;
     }
+    // Documentos de los expedientes KYC: entran por kycSubirDocumento /
+    // adminKycSubirDocumento (que validan el token o la sesión de admin) y
+    // solo se abren con la liga firmada de adminKycUrlArchivo.
+    match /paydesk_kyc/{expedienteId}/{allPaths=**} {
+      allow read, write: if false;
+    }
   }
 }

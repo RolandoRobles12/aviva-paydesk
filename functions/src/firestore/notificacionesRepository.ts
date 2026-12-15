@@ -22,6 +22,10 @@ const DOC_ID = "notificaciones";
  *   respondió, HubSpot rechazó una escritura, la sincronización falló, hay
  *   campos sin mapear. Se agrupa para no inundar el canal (ver
  *   notificaciones/alertas.ts).
+ * - `kyc_expediente_enviado` — un concesionario envió su expediente KYC y
+ *   está esperando a Legal.
+ * - `kyc_convenio_firmado` — todas las partes firmaron el convenio en ZapSign.
+ * - `kyc_firma_no_completada` — un firmante rechazó el convenio o venció.
  */
 export const EVENTOS_NOTIFICACION = [
   "documento_en_revision",
@@ -30,6 +34,9 @@ export const EVENTOS_NOTIFICACION = [
   "revision_atrasada",
   "comprobante_listo_desembolso",
   "error_sistema",
+  "kyc_expediente_enviado",
+  "kyc_convenio_firmado",
+  "kyc_firma_no_completada",
 ] as const;
 
 export type EventoNotificacion = (typeof EVENTOS_NOTIFICACION)[number];

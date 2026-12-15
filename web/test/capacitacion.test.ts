@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // Las lecciones incluyen el simulador, que reutiliza la pantalla de la caja,
 // y esa importa las llamadas a Firebase. Aquí solo se revisa el contenido:
@@ -147,6 +147,16 @@ describe("tienda de práctica", () => {
   const hoy = new Date(2026, 10, 15, 12);
   const deals = dealsIniciales(hoy);
   const rollout = rolloutPractica(hoy);
+  // Los filtros de periodo ("Este mes", "Mes pasado") se calculan contra el
+  // reloj (rangoDelPeriodo), no contra `hoy`: sin fijarlo, estas pruebas
+  // fallaban en cuanto el calendario real pasaba al mes siguiente.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(hoy);
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
   const id = (d: { dealId: string }[]) => d.map((x) => x.dealId);
 
   it("con los filtros de entrada, Pedro (mes pasado) y Jorge (anterior) no se ven", () => {

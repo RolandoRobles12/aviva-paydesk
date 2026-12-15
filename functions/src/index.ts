@@ -91,6 +91,50 @@ export {
   adminSetValeConfig,
 } from "./http/admin/vales";
 
+// --- Expedientes KYC de concesionarios (kyc/; ver docs/ARCHITECTURE.md, "Expedientes KYC") ---
+// Formulario del concesionario: sin sesión, el token del enlace autoriza (como el vale).
+export {
+  kycObtenerFormulario,
+  kycGuardarFormulario,
+  kycEliminarDocumento,
+  kycEnviarExpediente,
+} from "./http/kyc/publico";
+export { kycSubirDocumento, adminKycSubirDocumento } from "./http/kyc/subirDocumento";
+export { kycZapsignWebhook } from "./http/kyc/zapsignWebhook";
+export {
+  adminKycListar,
+  adminKycDetalle,
+  adminKycCrear,
+  adminKycReenviarInvitacion,
+  adminKycRecordatorio,
+  adminKycActualizar,
+  adminKycCancelar,
+  adminKycUrlArchivo,
+} from "./http/admin/kycExpedientes";
+export {
+  adminKycRevisarDocumento,
+  adminKycDevolver,
+  adminKycAprobar,
+  adminKycReintentarDrive,
+} from "./http/admin/kycRevision";
+export {
+  adminKycVistaConvenio,
+  adminKycGuardarConvenio,
+  adminKycEnviarConvenio,
+  adminKycSincronizarConvenio,
+  adminKycSimularFirma,
+} from "./http/admin/kycConvenio";
+export {
+  adminKycGetConfig,
+  adminKycSetCatalogo,
+  adminKycSetConvenio,
+  adminKycSetOcr,
+  adminKycSetReglas,
+  adminKycSetCorreos,
+  adminKycSetGeneral,
+} from "./http/admin/kycConfig";
+export { kycDiario } from "./programadas/kycDiario";
+
 // Tareas programadas
 export { sincronizacionPeriodica } from "./programadas/sincronizacionPeriodica";
 export { recordatorioRevisiones } from "./programadas/recordatorioRevisiones";
