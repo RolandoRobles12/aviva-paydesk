@@ -203,7 +203,7 @@ function Tarjeta({ r, onResuelta }: { r: RevisionPendiente; onResuelta: (texto: 
                 </>
               )}
               <dt>Fechas</dt>
-              <dd>{leido.fechas?.length ? leido.fechas.map(fechaCorta).join(", ") : "—"}</dd>
+              <dd>{leido.fechas?.length ? [...new Set(leido.fechas)].map(fechaCorta).join(", ") : "—"}</dd>
             </dl>
           ) : (
             <p className="adm-field__ayuda">Sin lectura automática. Abre el documento para revisarlo.</p>

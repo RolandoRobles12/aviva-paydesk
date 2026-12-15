@@ -59,33 +59,47 @@ export function normalizar(texto: string): string {
 }
 
 /**
- * Los nombres que ponen los puntos de venta cuando no capturan al cliente.
+ * Las palabras con que los puntos de venta escriben "sin cliente": "PÚBLICO
+ * EN GENERAL", "Venta de mostrador", "CLIENTES VARIOS", "Consumidor final".
  * No son "otra persona": equivalen a un documento sin nombre.
  */
-const NOMBRES_GENERICOS = new Set([
-  "publico general",
-  "publico gral",
+const PALABRAS_GENERICAS = new Set([
   "publico",
-  "venta publico",
+  "general",
+  "gral",
+  "grl",
+  "gen",
   "mostrador",
-  "venta mostrador",
+  "mostr",
+  "venta",
+  "ventas",
   "cliente",
-  "cliente general",
-  "cliente gral",
-  "cliente mostrador",
-  "cliente contado",
-  "clientes varios",
+  "clientes",
   "contado",
   "varios",
+  "consumidor",
+  "final",
+  "caja",
 ]);
 
-/** "Público en Gral.", "Venta de mostrador": sin las palabras de enlace. */
+/** Las que distinguen un nombre genérico de, por ejemplo, "Cliente Juan". */
+const NUCLEO_GENERICO = new Set(["publico", "mostrador", "mostr", "cliente", "clientes", "contado", "varios", "consumidor"]);
+
+/**
+ * El nombre es de los que ponen las tiendas cuando no capturan al cliente,
+ * aunque traiga la clave interna o el RFC genérico del SAT ("1 - PUBLICO EN
+ * GENERAL", "PUBLICO EN GENERAL XAXX010101000", "Público en Gral. (Contado)").
+ */
 export function esNombreGenerico(nombre: string): boolean {
-  const clave = normalizar(nombre)
+  const palabras = normalizar(nombre)
     .split(" ")
-    .filter((t) => !["en", "de", "del", "al", "la", "el"].includes(t))
-    .join(" ");
-  return NOMBRES_GENERICOS.has(clave);
+    .filter((t) => t && !["en", "de", "del", "al", "a", "la", "el"].includes(t))
+    // Claves numéricas del cliente y el RFC genérico (XAXX010101000, XEXX010101000).
+    .filter((t) => !/^\d+$/.test(t) && !/^x[ae]xx\d{6}\w{3}$/.test(t))
+    // "P. en General", "Pub. Gral."
+    .map((t) => (t === "p" || t === "pub" ? "publico" : t));
+  if (palabras.length === 0) return false;
+  return palabras.every((t) => PALABRAS_GENERICAS.has(t)) && palabras.some((t) => NUCLEO_GENERICO.has(t));
 }
 
 /** Abreviaturas comunes de nombres y apellidos en notas escritas a mano. */
@@ -196,6 +210,50 @@ export function nombreCoincide(leido: string, cliente: string): boolean {
 const igualMonto = (a: number, b: number) => Math.abs(a - b) < 1;
 
 const PESOS = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+
+/**
+ * Hasta qué parte del total puede capturar la tienda de menos: es común
+ * capturar el total redondeado a la baja, o el monto del crédito cuando el
+ * cliente pone la diferencia (15,000 por un total de 15,002.01). Capturar
+ * de menos no le cuesta nada a Aviva; capturar de más sí, y eso se revisa.
+ */
+const TOLERANCIA_A_LA_BAJA = 0.01;
+
+/** El monto que capturó la tienda corresponde al total del documento. */
+export function montoCuadra(capturado: number, total: number): boolean {
+  const deMenos = total - capturado;
+  return igualMonto(capturado, total) || (deMenos > 0 && deMenos <= total * TOLERANCIA_A_LA_BAJA);
+}
+
+/**
+ * Señales que no son alteración: una diferencia de centavos entre la suma
+ * de las partidas y el total es redondeo de precios con IVA. La suma la
+ * revisa `partidasCuadran` con sus cifras; esto es respaldo por si el modelo
+ * la reporta como señal de todos modos.
+ */
+function esSoloRedondeo(senal: string): boolean {
+  const t = normalizar(senal);
+  return (
+    /\bcentavos?\b/.test(t) &&
+    /\b(suma|sumas|suman|partidas|importes|redondeo)\b/.test(t) &&
+    !/\b(tipografia|fuente|alinea\w*|recort\w*|parche\w*|editad\w*|sobrepuest\w*|borrad\w*|tachad\w*|instruccion\w*)\b/.test(t)
+  );
+}
+
+/** Las partidas suman el total, salvo centavos de redondeo. */
+function partidasCuadran(a: Pick<AnalisisDocumento, "sumaPartidas" | "montoTotal" | "montoEnLetra">): {
+  ok: boolean;
+  detalle: string;
+} {
+  const total = a.montoTotal ?? a.montoEnLetra;
+  if (a.sumaPartidas == null || total == null || igualMonto(a.sumaPartidas, total)) {
+    return { ok: true, detalle: "" };
+  }
+  return {
+    ok: false,
+    detalle: `Las partidas suman ${PESOS.format(a.sumaPartidas)}, pero el total del documento es ${PESOS.format(total)}.`,
+  };
+}
 
 const DIA_MS = 86_400_000;
 
@@ -326,8 +384,8 @@ export function validarAnalisis(ctx: ContextoValidacion): {
     if (tipo === "cotizacion" && ctx.montoDeclarado != null && ctx.montoDeclarado > 0) {
       const m = ctx.montoDeclarado;
       const hay =
-        (a.montoTotal != null && igualMonto(a.montoTotal, m)) ||
-        (a.montoEnLetra != null && igualMonto(a.montoEnLetra, m)) ||
+        (a.montoTotal != null && montoCuadra(m, a.montoTotal)) ||
+        (a.montoEnLetra != null && montoCuadra(m, a.montoEnLetra)) ||
         a.montos.some((n) => igualMonto(n, m));
       const leido = a.montoTotal ?? a.montoEnLetra;
       add(
@@ -369,18 +427,24 @@ export function validarAnalisis(ctx: ContextoValidacion): {
       // "Público en general", "Mostrador" y parecidos cuentan como sin
       // nombre: no son otra persona. En el comprobante también vale el
       // nombre de quien recibió, si lo escribió junto a su firma.
+      //
+      // Si el punto de venta no imprime el nombre del cliente, el
+      // comprobante (que suele ser la misma nota sellada) tampoco lo trae:
+      // ahí basta con que esté firmado de recibido. Lo que sí se revisa es
+      // que no sea a nombre de otra persona ni lo haya recibido otra.
       const util = (n: string | null | undefined) => (n && n.trim() && !esNombreGenerico(n) ? n : null);
       const nombre = util(a.nombreCliente);
       const recibe = tipo === "comprobante" ? util(a.nombreRecibe) : null;
       const generico = a.nombreCliente && esNombreGenerico(a.nombreCliente) ? a.nombreCliente : null;
-      if (tipo === "cotizacion" && !nombre) {
+      const sinNombre = generico ? `no trae nombre de cliente (dice “${generico}”)` : "no trae nombre de cliente";
+      if (tipo === "comprobante" && !nombre && !recibe && a.tieneFirma === true) {
+        add("cliente", true, "revision", `El comprobante ${sinNombre}; está firmado de recibido.`, "");
+      } else if (tipo === "cotizacion" && !nombre) {
         add(
           "cliente",
           true,
           "revision",
-          generico
-            ? `La cotización no trae nombre de cliente (dice “${generico}”).`
-            : "La cotización no trae nombre de cliente.",
+          `La cotización ${sinNombre}.`,
           "",
         );
       } else {
@@ -403,12 +467,15 @@ export function validarAnalisis(ctx: ContextoValidacion): {
       }
     }
 
+    const senales = a.senalesAlteracion.filter((s) => !esSoloRedondeo(s));
+    const suma = partidasCuadran(a);
+    if (!suma.ok) senales.push(suma.detalle);
     add(
       "alteracion",
-      a.senalesAlteracion.length === 0,
+      senales.length === 0,
       "revision",
       "Sin señales de alteración.",
-      `Posibles señales de alteración: ${a.senalesAlteracion.join("; ")}`,
+      `Posibles señales de alteración: ${senales.join("; ")}`,
     );
   }
 

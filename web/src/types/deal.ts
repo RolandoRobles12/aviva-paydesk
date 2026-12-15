@@ -14,6 +14,7 @@ export interface VerificacionDocumento {
     montoTotal?: number | null;
     /** El total escrito con letra, como número. */
     montoEnLetra?: number | null;
+    sumaPartidas?: number | null;
     fechas?: string[];
     /** Comprobante: cuándo se entregó, si el documento lo dice. */
     fechaEntrega?: string | null;
