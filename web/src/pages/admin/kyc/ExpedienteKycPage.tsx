@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { adminListConcesionariosCallable } from "../../../lib/firebase";
+import type { AdminConcesionario } from "../../../types/admin";
 import { useLocation, useParams } from "react-router-dom";
 import { Badge, Card, Cargando, Notice, PageHeader, Tabs } from "../../../components/admin/ui";
 import { Modal } from "../../../components/Modal";
 import { llamar, mensajeError } from "../../../kyc/api";
 import { BarraAvance, SemaforoKyc, fechaCorta } from "../../../kyc/componentes";
+import { FOLIO_VALIDO, nombreTienda } from "../../../kyc/folio";
 import { preguntasAplicables } from "../../../kyc/requisitos";
 import { bancoDeClabe } from "../../../kyc/validacion";
 import { NOMBRE_ESTADO, NOMBRE_TIPO_PERSONA, type Catalogo, type DocumentoSubido, type EntradaBitacora, type Expediente } from "../../../kyc/tipos";
@@ -33,6 +36,7 @@ export function ExpedienteKycPage() {
   );
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [editar, setEditar] = useState(false);
+  const [folio, setFolio] = useState(false);
   const [cancelar, setCancelar] = useState(false);
 
   const recargar = useCallback(async () => {
@@ -78,7 +82,7 @@ export function ExpedienteKycPage() {
     <>
       <PageHeader
         volver={{ to: "/admin/expedientes", label: "Expedientes KYC" }}
-        titulo={`${exp.numeroTienda} ${exp.nombreTienda}`}
+        titulo={nombreTienda(exp)}
         descripcion={
           <>
             {nombre || "Sin nombre todavía"} · {exp.tipoPersona ? NOMBRE_TIPO_PERSONA[exp.tipoPersona] : "tipo de persona pendiente"} ·{" "}
@@ -139,6 +143,29 @@ export function ExpedienteKycPage() {
               </dd>
             </>
           ) : null}
+          <dt>Folio de la tienda</dt>
+          <dd>
+            {exp.numeroTienda ? (
+              <>
+                {exp.numeroTienda}
+                {exp.concesionarioId ? " · ligada a la tienda en Paydesk" : ""}{" "}
+                {exp.estado !== "cancelado" && (
+                  <button type="button" className="adm-btn adm-btn--texto" onClick={() => setFolio(true)}>
+                    Cambiar
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <Badge tono="neutro">Sin folio</Badge> La tienda todavía no se da de alta en AOS.{" "}
+                {exp.estado !== "cancelado" && (
+                  <button type="button" className="adm-btn adm-btn--texto" onClick={() => setFolio(true)}>
+                    Asignar folio
+                  </button>
+                )}
+              </>
+            )}
+          </dd>
           <dt>Contacto</dt>
           <dd>
             {exp.contacto.nombre} · {exp.contacto.email}
@@ -176,6 +203,7 @@ export function ExpedienteKycPage() {
       {seccion === "convenio" && <ConvenioKyc exp={exp} accion={accion} ocupado={ocupado} />}
       {seccion === "bitacora" && <BitacoraKyc entradas={detalle.bitacora} />}
 
+      {folio && <FolioModal exp={exp} onClose={() => setFolio(false)} accion={accion} />}
       {editar && <EditarModal exp={exp} onClose={() => setEditar(false)} accion={accion} />}
       {cancelar && <CancelarModal onClose={() => setCancelar(false)} accion={(motivo) => accion("adminKycCancelar", { expedienteId: id, motivo }, "Expediente cancelado.")} />}
     </>
@@ -302,6 +330,82 @@ function EditarModal({ exp, onClose, accion }: { exp: Expediente; onClose: () =>
             Cancelar
           </button>
           <button type="submit" className="adm-btn adm-btn--primario">
+            Guardar
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Asignar el folio cuando AOS da de alta la tienda: se escribe, o se elige la tienda
+ * de Paydesk (que ya trae el folio que AOS le pasó a HubSpot) y queda ligada.
+ * La carpeta de Drive, si ya existe, se renombra («Tequila» → «0046 Tequila»).
+ */
+function FolioModal({ exp, onClose, accion }: { exp: Expediente; onClose: () => void; accion: (fn: string, d: object, ok: string) => Promise<boolean> }) {
+  const [tiendas, setTiendas] = useState<AdminConcesionario[]>([]);
+  const [concesionarioId, setConcesionarioId] = useState(exp.concesionarioId ?? "");
+  const [numero, setNumero] = useState(exp.numeroTienda ?? "");
+  useEffect(() => {
+    adminListConcesionariosCallable()
+      .then((r) => setTiendas(r.data.concesionarios.filter((t) => !t.prueba)))
+      .catch(() => setTiendas([]));
+  }, []);
+  function elegir(id: string) {
+    setConcesionarioId(id);
+    const t = tiendas.find((x) => x.concesionarioId === id);
+    if (t?.numero) setNumero(t.numero);
+  }
+  const limpio = numero.trim();
+  const valido = !limpio || FOLIO_VALIDO.test(limpio);
+  const vista = nombreTienda({ numeroTienda: limpio ? limpio.padStart(4, "0") : null, nombreTienda: exp.nombreTienda });
+  return (
+    <Modal onClose={onClose} className="modal-panel--tienda">
+      <form
+        className="adm-modal"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!valido) return;
+          const ok = await accion(
+            "adminKycActualizar",
+            { expedienteId: exp.id, numeroTienda: limpio || null, concesionarioId: concesionarioId || null },
+            limpio ? `Folio asignado: ${vista}.` : "Se guardó la tienda sin folio.",
+          );
+          if (ok) onClose();
+        }}
+      >
+        <header className="adm-modal__cabeza">
+          <h3>Folio de la tienda</h3>
+          <p className="adm-field__ayuda">El folio lo asigna AOS al dar de alta la tienda y llega a HubSpot.</p>
+        </header>
+        <div className="adm-modal__cuerpo">
+          <section className="adm-modal__seccion">
+            <label className="adm-field">
+              <span className="adm-field__label">Tienda en Paydesk</span>
+              <select value={concesionarioId} onChange={(e) => elegir(e.target.value)}>
+                <option value="">Todavía no está en Paydesk</option>
+                {tiendas.map((t) => (
+                  <option key={t.concesionarioId} value={t.concesionarioId}>
+                    {t.numero ? `${t.numero} · ` : ""}
+                    {t.nombre}
+                  </option>
+                ))}
+              </select>
+              <span className="adm-field__ayuda">Aparece aquí en cuanto la tienda tiene su primer crédito en HubSpot. Al elegirla, el folio se toma de ahí.</span>
+            </label>
+            <label className="adm-field">
+              <span className="adm-field__label">Folio</span>
+              <input inputMode="numeric" placeholder="0046" value={numero} onChange={(e) => setNumero(e.target.value)} aria-invalid={!valido} />
+              <span className="adm-field__ayuda">{valido ? `Quedará como «${vista}», también la carpeta de Drive.` : "El folio son solo dígitos."}</span>
+            </label>
+          </section>
+        </div>
+        <footer className="adm-modal__pie">
+          <button type="button" className="adm-btn adm-btn--secundario" onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="submit" className="adm-btn adm-btn--primario" disabled={!valido}>
             Guardar
           </button>
         </footer>

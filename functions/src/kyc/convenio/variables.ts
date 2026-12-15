@@ -58,7 +58,7 @@ export type VariableId = (typeof VARIABLES)[number]["id"];
 export interface FuentesContrato {
   tipoPersona: TipoPersona;
   respuestas: Respuestas;
-  numeroTienda: string;
+  numeroTienda: string | null;
   acta?: Extraccion<"acta_constitutiva"> | null;
   poder?: Extraccion<"poder"> | null;
   licencia?: Extraccion<"licencia_funcionamiento"> | null;

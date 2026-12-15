@@ -6,6 +6,7 @@ import { Badge, Cargando, EmptyState, Field, Notice, PageHeader } from "../../..
 import { Modal } from "../../../components/Modal";
 import { llamar, mensajeError } from "../../../kyc/api";
 import { BarraAvance, SemaforoKyc, fechaCorta } from "../../../kyc/componentes";
+import { nombreTienda } from "../../../kyc/folio";
 import { NOMBRE_ESTADO, NOMBRE_TIPO_PERSONA, type EstadoExpediente, type ExpedienteFila, type Semaforo } from "../../../kyc/tipos";
 
 export const TONO_ESTADO: Record<EstadoExpediente, "ok" | "warn" | "error" | "neutro"> = {
@@ -58,7 +59,7 @@ export function ExpedientesKycPage() {
       (e) =>
         (f?.estados ? f.estados.includes(e.estado) : true) &&
         (!semaforo || e.resumen?.semaforo === semaforo) &&
-        (!term || `${e.numeroTienda} ${e.nombreTienda} ${e.ciudad} ${e.contacto?.nombre} ${e.nombre}`.toLowerCase().includes(term)),
+        (!term || `${e.numeroTienda ?? ""} ${e.nombreTienda} ${e.ciudad} ${e.contacto?.nombre} ${e.nombre}`.toLowerCase().includes(term)),
     );
   }, [lista, filtro, semaforo, q]);
 
@@ -117,10 +118,9 @@ export function ExpedientesKycPage() {
                   <td>{e.resumen && <SemaforoKyc valor={e.resumen.semaforo} />}</td>
                   <td>
                     <Link to={`/admin/expedientes/${e.id}`}>
-                      <strong>
-                        {e.numeroTienda} {e.nombreTienda}
-                      </strong>
-                    </Link>
+                      <strong>{nombreTienda(e)}</strong>
+                    </Link>{" "}
+                    {!e.numeroTienda && <Badge tono="neutro">Sin folio</Badge>}
                     <div className="adm-field__ayuda">
                       {e.ciudad} · {e.modelo === "tablet" ? "Modelo tablet" : "Modelo estándar"}
                     </div>
@@ -188,7 +188,7 @@ function NuevoExpediente({ onClose }: { onClose: () => void }) {
     try {
       const r = await llamar<{ id: string; correoEnviado: boolean }>("adminKycCrear", {
         concesionarioId: f.concesionarioId || undefined,
-        numeroTienda: f.numeroTienda,
+        numeroTienda: f.numeroTienda.trim() || null,
         nombreTienda: f.nombreTienda,
         ciudad: f.ciudad,
         modelo: f.modelo,
@@ -212,7 +212,7 @@ function NuevoExpediente({ onClose }: { onClose: () => void }) {
         </header>
         <div className="adm-modal__cuerpo">
           <section className="adm-modal__seccion">
-            <Field label="Tienda en Paydesk" htmlFor="kyc-tienda" ayuda="Si la tienda todavía no existe en Paydesk, déjalo en «Tienda nueva» y escribe su número y nombre.">
+            <Field label="Tienda en Paydesk" htmlFor="kyc-tienda" ayuda="Lo normal es «Tienda nueva»: el expediente se integra antes de dar de alta la tienda. Elige una tienda solo si ya opera en Paydesk.">
               <select id="kyc-tienda" value={f.concesionarioId} onChange={(e) => elegirTienda(e.target.value)}>
                 <option value="">Tienda nueva</option>
                 {tiendas.map((t) => (
@@ -223,10 +223,10 @@ function NuevoExpediente({ onClose }: { onClose: () => void }) {
                 ))}
               </select>
             </Field>
-            <Field label="Número de tienda" htmlFor="kyc-num">
-              <input id="kyc-num" inputMode="numeric" required placeholder="0046" value={f.numeroTienda} onChange={set("numeroTienda")} />
+            <Field label="Folio de la tienda (opcional)" htmlFor="kyc-num" ayuda="Déjalo vacío si la tienda todavía no se da de alta en AOS. Se asigna después, desde el expediente.">
+              <input id="kyc-num" inputMode="numeric" pattern="\d{1,6}" placeholder="Sin folio todavía" value={f.numeroTienda} onChange={set("numeroTienda")} />
             </Field>
-            <Field label="Nombre de la tienda" htmlFor="kyc-nom" ayuda="Su carpeta en Drive se llamará «0046 Tequila».">
+            <Field label="Nombre de la tienda" htmlFor="kyc-nom" ayuda="Su carpeta en Drive se llamará «Tequila» y, cuando tenga folio, «0046 Tequila».">
               <input id="kyc-nom" required placeholder="Tequila" value={f.nombreTienda} onChange={set("nombreTienda")} />
             </Field>
             <Field label="Ciudad" htmlFor="kyc-ciudad">

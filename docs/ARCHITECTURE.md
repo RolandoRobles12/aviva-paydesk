@@ -423,7 +423,7 @@ Solo se mide el portal con sesión de tienda o de asesor (`/solicitudes/*` y `/c
 
 Antes de operar con Aviva, cada tienda Construrama integra un expediente de "conoce a tu cliente" (KYC) y firma el Convenio de Colaboración. Antes era un Google Form, una carpeta de Drive por tienda acomodada a mano y un DOCX copiado y llenado a mano por cada tienda. Ahora vive en Paydesk, en `functions/src/kyc/` (lógica), `functions/src/http/kyc/` y `functions/src/http/admin/kyc*.ts` (funciones), y `web/src/kyc/`, `web/src/pages/kyc/` y `web/src/pages/admin/kyc/` (pantallas).
 
-**Un expediente por tienda** (`paydesk_kyc_expedientes/{id}`, con `documentos/{slotId}`). Se liga a la tienda de `paydesk_concesionarios` si ya existe; una tienda nueva (que todavía no tiene créditos) también puede tener expediente.
+**Un expediente por tienda** (`paydesk_kyc_expedientes/{id}`, con `documentos/{slotId}`). El KYC es el paso **previo** al alta: la tienda todavía no existe en ninguna herramienta, así que el expediente nace **sin folio** y la tienda se nombra solo por su nombre («Tequila»). El folio lo asigna AOS al dar de alta la tienda y se lo comunica a HubSpot; entonces se asigna en el expediente («Asignar folio»), escribiéndolo o eligiendo la tienda de `paydesk_concesionarios` (aparece con su primer crédito sincronizado y trae el folio), que además queda ligada. Desde ahí se nombra como las tiendas actuales («0046 Tequila»). Las reglas están en `kyc/expedientes/folio.ts`. No puede haber dos expedientes activos con el mismo folio ni, sin folio, con el mismo nombre (compartirían carpeta en Drive).
 
 ### El concesionario: un enlace, sin cuenta
 
@@ -441,7 +441,7 @@ Cada regla es `error` (rojo, se le muestra al concesionario para que corrija) o 
 
 ### Legal revisa y aprueba
 
-`/admin/expedientes` (cualquier admin) muestra el semáforo de cada expediente. En el detalle se ve cada documento con lo que se leyó y lo que dijeron las reglas; se aprueba o rechaza con un motivo que el concesionario lee. "Devolver" le manda un correo con lo que hay que corregir y solo le deja reemplazar eso. Al aprobar, los documentos se guardan en la carpeta de la tienda en Drive (`KYC_DRIVE_CARPETA_RAIZ`, una carpeta "0046 Tequila" por tienda con `KYC/` y `Convenio/`); la cuenta de servicio de las funciones necesita acceso de editor a esa carpeta.
+`/admin/expedientes` (cualquier admin) muestra el semáforo de cada expediente. En el detalle se ve cada documento con lo que se leyó y lo que dijeron las reglas; se aprueba o rechaza con un motivo que el concesionario lee. "Devolver" le manda un correo con lo que hay que corregir y solo le deja reemplazar eso. Al aprobar, los documentos se guardan en la carpeta de la tienda en Drive (`KYC_DRIVE_CARPETA_RAIZ`, una carpeta por tienda con `KYC/` y `Convenio/`); la cuenta de servicio de las funciones necesita acceso de editor a esa carpeta. La carpeta se llama «Tequila» mientras la tienda no tiene folio y «0046 Tequila» con folio; una vez creada se reutiliza por su id y, al asignar el folio, se renombra (nunca se crea otra). Los archivos ya guardados conservan su nombre; los que se guarden después llevan el folio.
 
 ### Convenio en ZapSign
 

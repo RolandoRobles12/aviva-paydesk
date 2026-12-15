@@ -61,5 +61,4 @@ export async function porId(id: unknown): Promise<{ id: string; exp: Expediente 
   return { id, exp: snap.data() as Expediente };
 }
 
-export const nombreTienda = (exp: Pick<Expediente, "numeroTienda" | "nombreTienda">) =>
-  `${exp.numeroTienda} ${exp.nombreTienda}`.trim();
+export { nombreTienda } from "./folio";

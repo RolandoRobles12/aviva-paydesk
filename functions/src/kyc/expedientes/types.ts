@@ -45,7 +45,12 @@ export interface FirmanteZapSign extends Firmante {
 export interface Expediente {
   /** La tienda de Paydesk (paydesk_concesionarios) si ya existe; null para una tienda nueva. */
   concesionarioId?: string | null;
-  numeroTienda: string;
+  /**
+   * Folio de la tienda («0046»). Lo asigna AOS al dar de alta la tienda (y llega a
+   * HubSpot), así que el expediente nace sin él (null) y se asigna después desde el
+   * panel. Ver expedientes/folio.ts.
+   */
+  numeroTienda: string | null;
   nombreTienda: string;
   ciudad: string;
   modelo: ModeloConvenio;

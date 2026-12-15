@@ -3,6 +3,7 @@ import { cargarCatalogo } from "./catalogo/catalog";
 import { asegurarCarpetas, subirArchivo } from "./drive";
 import { cargarDocumentos } from "./expedientes/evaluate";
 import { expedientes, porId } from "./expedientes/repository";
+import { prefijoArchivo } from "./expedientes/folio";
 import type { Expediente } from "./expedientes/types";
 
 const nombreEstandar = (
@@ -12,18 +13,21 @@ const nombreEstandar = (
   archivo: string,
 ) => {
   const ext = (archivo.match(/\.[a-z0-9]{2,5}$/i)?.[0] ?? "").toLowerCase();
-  return `${exp.numeroTienda} - ${nombreDoc}${persona ? ` - ${persona}` : ""}${ext}`.replace(
+  return `${prefijoArchivo(exp)} - ${nombreDoc}${persona ? ` - ${persona}` : ""}${ext}`.replace(
     /[\\/:*?"<>|]/g,
     "-",
   );
 };
 
-/** Files every applicable document in Drive (KYC/), with names like "0046 - Opinión de cumplimiento del SAT.pdf". */
+/**
+ * Files every applicable document in Drive (KYC/), with names like "0046 - Opinión de
+ * cumplimiento del SAT.pdf" ("Tequila - …" while the store has no folio).
+ */
 export async function archivarEnDrive(
   expedienteId: string,
 ): Promise<{ carpetaUrl: string; archivos: number }> {
   const { exp } = await porId(expedienteId);
-  const carpetas = await asegurarCarpetas(exp.numeroTienda, exp.nombreTienda);
+  const carpetas = await asegurarCarpetas(exp);
   const catalogo = await cargarCatalogo();
   const defs = new Map(catalogo.documentos.map((d) => [d.id, d]));
   const docs = await cargarDocumentos(expedienteId);
