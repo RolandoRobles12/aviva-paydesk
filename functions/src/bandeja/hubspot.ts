@@ -1,11 +1,13 @@
 import { logger } from "firebase-functions/v2";
+import { env } from "../config/env";
 import { getHubspotClient } from "../hubspot/client";
 import type { HiloHs, MensajeHs } from "./tipos";
 
 /**
  * La API de Conversaciones de HubSpot (v3), con el token del private app de
  * Paydesk. Necesita los permisos conversations.read y conversations.write (y
- * crm.objects.contacts.read/write para el nombre del contacto y la plantilla).
+ * crm.objects.contacts.read/write para el nombre del contacto y la plantilla, y
+ * files para mandar fotos y documentos).
  *
  * Como el bot de redirección: solo las lecturas (GET) se reintentan ante un 5xx
  * o un corte de red; un POST repetido podría mandarle dos veces el mensaje a la
@@ -112,7 +114,7 @@ export async function mensajesDelHilo(threadId: string): Promise<MensajeHs[]> {
 
 export const enviarMensaje = (
   threadId: string,
-  p: { texto: string; remitenteActorId: string; canalId: string; cuentaCanalId: string },
+  p: { texto: string; remitenteActorId: string; canalId: string; cuentaCanalId: string; fileId?: string },
 ) =>
   hs<MensajeHs>("POST", `${BASE}/threads/${encodeURIComponent(threadId)}/messages`, {
     body: {
@@ -121,8 +123,42 @@ export const enviarMensaje = (
       senderActorId: p.remitenteActorId,
       channelId: p.canalId,
       channelAccountId: p.cuentaCanalId,
+      ...(p.fileId ? { attachments: [{ type: "FILE", fileId: p.fileId }] } : {}),
     },
   });
+
+/** Carpeta del administrador de archivos de HubSpot donde quedan las fotos y documentos que manda Paydesk. */
+const CARPETA_ARCHIVOS = "/paydesk-bandeja";
+
+/**
+ * Sube un archivo al administrador de archivos de HubSpot (privado: solo se abre
+ * con liga firmada) para mandarlo en un mensaje. Necesita el permiso `files` del
+ * private app. Multipart, así que va con fetch y no con el cliente de HubSpot;
+ * no se reintenta para no dejar copias.
+ */
+export async function subirArchivo(a: { nombre: string; mime: string; contenido: Buffer }): Promise<string> {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(a.contenido)], { type: a.mime }), a.nombre);
+  form.append("fileName", a.nombre.replace(/\.[^.]+$/, ""));
+  form.append("folderPath", CARPETA_ARCHIVOS);
+  form.append("options", JSON.stringify({ access: "PRIVATE", overwrite: false, duplicateValidationStrategy: "NONE" }));
+  const r = await fetch("https://api.hubapi.com/files/v3/files", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.hubspotPrivateAppToken}` },
+    body: form,
+  });
+  const texto = await r.text();
+  let datos: { id?: string | number; message?: string } | null = null;
+  try {
+    datos = texto ? JSON.parse(texto) : null;
+  } catch {
+    datos = null;
+  }
+  if (!r.ok || !datos?.id) {
+    throw new ErrorHubspot(r.status, `HubSpot respondió ${r.status} al subir el archivo: ${datos?.message ?? texto.slice(0, 300)}`);
+  }
+  return String(datos.id);
+}
 
 export const cambiarEstadoHilo = (threadId: string, status: "OPEN" | "CLOSED") =>
   hs<HiloHs>("PATCH", `${BASE}/threads/${encodeURIComponent(threadId)}`, { body: { status } });

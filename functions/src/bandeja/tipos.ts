@@ -33,6 +33,79 @@ export function cierreVentana(ultimoEntranteMs: number | null | undefined, ahora
 /** WhatsApp no acepta mensajes de más de 4096 caracteres. */
 export const MAX_TEXTO = 4096;
 
+/** El pie de una foto o archivo: WhatsApp corta los pies de foto en 1024 caracteres. */
+export const MAX_PIE = 1024;
+
+const MB = 1024 * 1024;
+
+/**
+ * Lo que se puede mandar desde la bandeja, con los límites de WhatsApp: fotos
+ * JPG o PNG de hasta 5 MB, videos MP4 de hasta 16 MB y documentos (PDF, Office,
+ * texto) de hasta 25 MB (WhatsApp acepta 100, pero la función los recibe en
+ * memoria). Audio no: la API de HubSpot no manda notas de voz, se mandan desde
+ * HubSpot.
+ */
+export const ARCHIVOS_PERMITIDOS: Record<string, { tipo: "imagen" | "video" | "archivo"; maxBytes: number }> = {
+  "image/jpeg": { tipo: "imagen", maxBytes: 5 * MB },
+  "image/png": { tipo: "imagen", maxBytes: 5 * MB },
+  "video/mp4": { tipo: "video", maxBytes: 16 * MB },
+  "application/pdf": { tipo: "archivo", maxBytes: 25 * MB },
+  "application/msword": { tipo: "archivo", maxBytes: 25 * MB },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { tipo: "archivo", maxBytes: 25 * MB },
+  "application/vnd.ms-excel": { tipo: "archivo", maxBytes: 25 * MB },
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { tipo: "archivo", maxBytes: 25 * MB },
+  "application/vnd.ms-powerpoint": { tipo: "archivo", maxBytes: 25 * MB },
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": { tipo: "archivo", maxBytes: 25 * MB },
+  "text/plain": { tipo: "archivo", maxBytes: 25 * MB },
+  "text/csv": { tipo: "archivo", maxBytes: 25 * MB },
+};
+
+const POR_EXTENSION: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  mp4: "video/mp4",
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
+  csv: "text/csv",
+};
+
+/** Para el selector de archivos del navegador. */
+export const ACEPTA_ARCHIVOS = Object.keys(POR_EXTENSION).map((e) => `.${e}`).join(",");
+
+/**
+ * Revisa un archivo antes de mandarlo: devuelve su tipo MIME (por la extensión
+ * si el navegador no lo dijo) y si es foto, video o documento, o un error en
+ * palabras para quien lo quiere mandar.
+ */
+export function revisarArchivo(
+  nombre: string,
+  mime: string | null | undefined,
+  bytes: number,
+): { ok: true; mime: string; tipo: "imagen" | "video" | "archivo" } | { ok: false; error: string } {
+  const ext = /\.([a-z0-9]+)$/i.exec(nombre)?.[1]?.toLowerCase() ?? "";
+  const declarado = (mime ?? "").toLowerCase().split(";")[0].trim();
+  const tipoMime = ARCHIVOS_PERMITIDOS[declarado] ? declarado : POR_EXTENSION[ext];
+  const regla = tipoMime ? ARCHIVOS_PERMITIDOS[tipoMime] : undefined;
+  if (!tipoMime || !regla) {
+    if (declarado.startsWith("audio/") || /^(ogg|opus|mp3|m4a|aac|amr|wav)$/.test(ext))
+      return { ok: false, error: "Las notas de voz y audios se mandan desde HubSpot («Abrir en HubSpot»)." };
+    return { ok: false, error: "Ese tipo de archivo no se puede mandar por WhatsApp. Usa una foto (JPG o PNG), un video MP4, un PDF o un documento de Office." };
+  }
+  if (bytes <= 0) return { ok: false, error: "El archivo está vacío." };
+  if (bytes > regla.maxBytes) {
+    const que = { imagen: "Las fotos", video: "Los videos", archivo: "Los documentos" }[regla.tipo];
+    return { ok: false, error: `${que} pueden pesar hasta ${regla.maxBytes / MB} MB; este pesa ${(bytes / MB).toFixed(1)} MB.` };
+  }
+  return { ok: true, mime: tipoMime, tipo: regla.tipo };
+}
+
 // --- Lo que manda la API de Conversaciones de HubSpot (solo lo que se usa) ---
 
 export interface AdjuntoHs {
@@ -196,5 +269,6 @@ export function nombreContacto(p: Record<string, string | null | undefined>): st
  */
 export function conFirma(texto: string, nombre: string | null): string {
   const n = (nombre ?? "").trim();
-  return n ? `*${n}:*\n${texto}` : texto;
+  if (!n) return texto;
+  return texto ? `*${n}:*\n${texto}` : `*${n}:*`;
 }

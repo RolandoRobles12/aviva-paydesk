@@ -1,9 +1,13 @@
-import { onCall, HttpsError, type CallableRequest } from "firebase-functions/v2/https";
+import { onCall, onRequest, HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { z } from "zod";
 import { assertAdmin, assertSuperAdmin, type AdminCaller } from "../../auth/adminGuard";
-import { limitar } from "../../auth/rateLimit";
+import { esLimiteExcedido, limitar, MENSAJE_LIMITE } from "../../auth/rateLimit";
+import { AppCheckError, exigirAppCheckHttp } from "../../auth/appCheck";
+import { verifyBearerToken } from "../../auth/requestAuth";
+import { parseMultipart } from "../multipart";
+import { ArchivosInvalidosError } from "../unirArchivos";
 import { getAdminRosterEntry } from "../../firestore/adminsRepository";
 import { getConcesionario } from "../../firestore/concesionariosRepository";
 import { conBitacora } from "../../firestore/bitacoraConfig";
@@ -18,10 +22,21 @@ import {
   leerActor,
   listarBandejas,
   listarCuentasWhatsapp,
+  subirArchivo,
   urlArchivo,
 } from "../../bandeja/hubspot";
 import { estadoSync, hiloRef, sincronizarBandeja, sincronizarHilo, type HiloBandeja, type TiendaLigada } from "../../bandeja/sync";
-import { cierreVentana, conFirma, MAX_TEXTO, mensajeDe, ventanaAbierta, vistaPrevia, type MensajeBandeja } from "../../bandeja/tipos";
+import {
+  cierreVentana,
+  conFirma,
+  MAX_PIE,
+  MAX_TEXTO,
+  mensajeDe,
+  revisarArchivo,
+  ventanaAbierta,
+  vistaPrevia,
+  type MensajeBandeja,
+} from "../../bandeja/tipos";
 
 /**
  * Bandeja de WhatsApp en el panel (/admin/bandeja): el equipo de Aviva conversa
@@ -67,7 +82,10 @@ function vista(h: HiloBandeja, ahora = Date.now()) {
   return { ...h, ventanaAbierta: ventanaAbierta(h.ultimoEntranteMs, ahora), cierreVentanaMs: cierreVentana(h.ultimoEntranteMs, ahora) };
 }
 
-async function nombreDe(caller: AdminCaller): Promise<string | null> {
+/** Quién manda: un admin de un callable o el dueño del token de una subida. */
+type Quien = Pick<AdminCaller, "uid" | "email">;
+
+async function nombreDe(caller: Quien): Promise<string | null> {
   const r = await getAdminRosterEntry(caller.uid).catch(() => null);
   return r?.displayName?.trim() || caller.email?.split("@")[0] || null;
 }
@@ -153,9 +171,29 @@ export const adminBandejaEnviar = onCall({ ...OPCIONES, timeoutSeconds: 60 }, as
     }),
     request.data,
   );
+  return { mensaje: await enviarAlHilo(caller, threadId, texto, null) };
+});
+
+interface ArchivoParaEnviar {
+  nombre: string;
+  mime: string;
+  tipo: "imagen" | "video" | "archivo";
+  contenido: Buffer;
+}
+
+/**
+ * Manda un mensaje a la conversación (texto, o un archivo con pie opcional),
+ * lo guarda en el espejo y actualiza el hilo. Revisa la ventana de 24 h con lo
+ * último de HubSpot, no con lo que tenía la pantalla.
+ */
+async function enviarAlHilo(
+  caller: Quien,
+  threadId: string,
+  texto: string,
+  archivo: ArchivoParaEnviar | null,
+): Promise<MensajeBandeja> {
   await limitar("bandejaEnviar", caller.uid, { max: 60, ventanaSeg: 600 });
   const cfg = await configLista();
-  // La ventana se revisa con lo último de HubSpot, no con lo que tenía la pantalla.
   let hilo: HiloBandeja | null;
   try {
     hilo = await sincronizarHilo(threadId, cfg);
@@ -169,34 +207,53 @@ export const adminBandejaEnviar = onCall({ ...OPCIONES, timeoutSeconds: 60 }, as
       "Pasaron más de 24 horas desde el último mensaje de la tienda: WhatsApp solo deja mandar una plantilla. Usa «Enviar plantilla».",
     );
 
+  let fileId: string | undefined;
+  if (archivo) {
+    try {
+      fileId = await subirArchivo(archivo);
+    } catch (err) {
+      if (err instanceof ErrorHubspot && (err.status === 401 || err.status === 403))
+        throw new HttpsError(
+          "failed-precondition",
+          "HubSpot no dio permiso para subir el archivo. Revisa que el private app de Paydesk tenga el permiso «files».",
+        );
+      errorHubspot(err, "subir el archivo");
+    }
+  }
+
   const nombre = await nombreDe(caller);
+  const firmado = cfg.firmar ? conFirma(texto, nombre) : texto;
   let enviado;
   try {
     enviado = await enviarMensaje(threadId, {
-      texto: cfg.firmar ? conFirma(texto, nombre) : texto,
+      texto: firmado,
       remitenteActorId: cfg.remitenteActorId,
       canalId: hilo.canalId || cfg.canalId,
       cuentaCanalId: hilo.cuentaCanalId || cfg.cuentaCanalId,
+      fileId,
     });
   } catch (err) {
-    errorHubspot(err, "enviar el mensaje");
+    errorHubspot(err, archivo ? "enviar el archivo" : "enviar el mensaje");
   }
   const ahora = Date.now();
   const base = mensajeDe(enviado);
+  const adjuntosLocales = archivo && fileId ? [{ tipo: archivo.tipo, nombre: archivo.nombre, fileId, url: null }] : [];
   const mensaje: MensajeBandeja = {
     ...(base ?? {
       id: String(enviado.id),
       direccion: "saliente" as const,
-      texto: cfg.firmar ? conFirma(texto, nombre) : texto,
+      texto: firmado,
       elMs: ahora,
       estado: "enviado" as const,
       error: null,
       remitente: null,
       telefono: null,
-      adjuntos: [],
+      adjuntos: adjuntosLocales,
     }),
     enviadoPor: { email: caller.email ?? caller.uid, nombre },
   };
+  // Si HubSpot no devolvió el adjunto en la respuesta, se guarda el que se mandó para que se vea de inmediato.
+  if (!mensaje.adjuntos.length && adjuntosLocales.length) mensaje.adjuntos = adjuntosLocales;
   const ref = hiloRef(threadId);
   await ref.collection("mensajes").doc(mensaje.id).set(mensaje, { merge: true });
   await ref.update({
@@ -206,8 +263,78 @@ export const adminBandejaEnviar = onCall({ ...OPCIONES, timeoutSeconds: 60 }, as
     leidoMs: Math.max(hilo.leidoMs, mensaje.elMs),
     noLeidos: 0,
   });
-  return { mensaje };
-});
+  return mensaje;
+}
+
+/**
+ * Manda una foto, un video o un documento (multipart: `threadId`, `texto`
+ * opcional como pie y un `file`). Es onRequest porque un callable no recibe
+ * multipart, igual que las subidas de documentos.
+ */
+export const adminBandejaEnviarArchivo = onRequest(
+  { ...OPCIONES, cors: true, timeoutSeconds: 120, memory: "512MiB" as const },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).send("Method Not Allowed");
+      return;
+    }
+    try {
+      await exigirAppCheckHttp(req);
+      const auth = await verifyBearerToken(req);
+      if (!auth?.admin) {
+        res.status(401).json({ error: "Esta operación requiere una cuenta de administrador de Aviva." });
+        return;
+      }
+      const { fields, files } = await parseMultipart(req);
+      if (files.length !== 1) {
+        res.status(400).json({ error: "Manda un archivo a la vez." });
+        return;
+      }
+      const threadId = ThreadId.safeParse(fields.threadId ?? "");
+      if (!threadId.success) {
+        res.status(400).json({ error: "Conversación inválida." });
+        return;
+      }
+      const texto = (fields.texto ?? "").trim();
+      if (texto.length > MAX_PIE) {
+        res.status(400).json({ error: `El pie del archivo pasa de ${MAX_PIE} caracteres.` });
+        return;
+      }
+      const f = files[0];
+      const revisado = revisarArchivo(f.fileName, f.mimeType, f.buffer.length);
+      if (!revisado.ok) {
+        res.status(400).json({ error: revisado.error });
+        return;
+      }
+      const mensaje = await enviarAlHilo({ uid: auth.uid, email: auth.email }, threadId.data, texto, {
+        nombre: f.fileName.replace(/[\r\n"]/g, "_").slice(0, 200) || "archivo",
+        mime: revisado.mime,
+        tipo: revisado.tipo,
+        contenido: f.buffer,
+      });
+      res.status(200).json({ mensaje });
+    } catch (err) {
+      if (err instanceof AppCheckError) {
+        res.status(403).json({ error: err.message });
+        return;
+      }
+      if (esLimiteExcedido(err)) {
+        res.status(429).json({ error: MENSAJE_LIMITE });
+        return;
+      }
+      if (err instanceof ArchivosInvalidosError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      if (err instanceof HttpsError) {
+        res.status(err.httpErrorCode.status).json({ error: err.message });
+        return;
+      }
+      logger.error("adminBandejaEnviarArchivo: falló", err);
+      res.status(500).json({ error: "No se pudo mandar el archivo. Intenta de nuevo en un momento." });
+    }
+  },
+);
 
 // --- Plantilla (ventana de 24 h cerrada) ---
 

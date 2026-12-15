@@ -570,6 +570,81 @@
   justify-content: center;
   cursor: pointer;
 }
+.wa-adjuntar {
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--wa-suave);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.wa-adjuntar:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+.wa-adjuntar:focus-visible {
+  outline: 2px solid var(--wa-verde-oscuro);
+  outline-offset: 2px;
+}
+
+.wa-adjuntando {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.6rem;
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid var(--wa-linea);
+}
+.wa-adjuntando--error {
+  background: #fdecea;
+  border-color: #f5c2bd;
+  color: #8a1c12;
+}
+.wa-adjuntando__img {
+  width: 3.2rem;
+  height: 3.2rem;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+}
+.wa-adjuntando__icono {
+  font-size: 1.6rem;
+  width: 3.2rem;
+  text-align: center;
+  flex: none;
+}
+.wa-adjuntando__nombre {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.wa-adjuntando__nombre small {
+  display: block;
+  color: var(--wa-suave);
+  font-size: 0.76rem;
+  margin-top: 0.1rem;
+}
+.wa-adjuntando__quitar {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--wa-suave);
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 0.3rem 0.45rem;
+  border-radius: 50%;
+}
+.wa-adjuntando__quitar:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
 .wa-enviar:disabled {
   background: #b3c0c6;
   cursor: default;

@@ -6,6 +6,7 @@ import {
   estadoDe,
   mensajeDe,
   nombreContacto,
+  revisarArchivo,
   textoDe,
   ventanaAbierta,
   vistaPrevia,
@@ -89,5 +90,35 @@ describe("contacto y firma", () => {
   it("firma en negritas de WhatsApp, solo si hay nombre", () => {
     expect(conFirma("Hola", "Ana")).toBe("*Ana:*\nHola");
     expect(conFirma("Hola", null)).toBe("Hola");
+  });
+  it("una foto sin pie lleva solo el nombre", () => {
+    expect(conFirma("", "Ana")).toBe("*Ana:*");
+    expect(conFirma("", null)).toBe("");
+  });
+});
+
+describe("archivos que se mandan desde la bandeja", () => {
+  const MB = 1024 * 1024;
+  it("acepta fotos, videos y documentos con su tipo", () => {
+    expect(revisarArchivo("foto.jpg", "image/jpeg", 2 * MB)).toEqual({ ok: true, mime: "image/jpeg", tipo: "imagen" });
+    expect(revisarArchivo("video.mp4", "video/mp4", 10 * MB)).toEqual({ ok: true, mime: "video/mp4", tipo: "video" });
+    expect(revisarArchivo("convenio.pdf", "application/pdf", 20 * MB)).toEqual({ ok: true, mime: "application/pdf", tipo: "archivo" });
+  });
+  it("si el navegador no dice el tipo, lo saca de la extensión", () => {
+    expect(revisarArchivo("Lista.XLSX", "", MB)).toMatchObject({ ok: true, tipo: "archivo" });
+    expect(revisarArchivo("captura.png", "application/octet-stream", MB)).toMatchObject({ ok: true, mime: "image/png", tipo: "imagen" });
+  });
+  it("respeta los límites de peso de WhatsApp", () => {
+    expect(revisarArchivo("foto.jpg", "image/jpeg", 6 * MB)).toMatchObject({ ok: false });
+    expect(revisarArchivo("video.mp4", "video/mp4", 17 * MB)).toMatchObject({ ok: false });
+    expect(revisarArchivo("acta.pdf", "application/pdf", 26 * MB)).toMatchObject({ ok: false });
+    expect(revisarArchivo("vacio.pdf", "application/pdf", 0)).toMatchObject({ ok: false });
+  });
+  it("no manda audios (van desde HubSpot) ni tipos que WhatsApp no acepta", () => {
+    const audio = revisarArchivo("nota.ogg", "audio/ogg", MB);
+    expect(audio.ok).toBe(false);
+    expect(!audio.ok && audio.error).toMatch(/HubSpot/);
+    expect(revisarArchivo("programa.exe", "application/x-msdownload", MB)).toMatchObject({ ok: false });
+    expect(revisarArchivo("animacion.gif", "image/gif", MB)).toMatchObject({ ok: false });
   });
 });

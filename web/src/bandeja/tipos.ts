@@ -7,6 +7,9 @@ import type { MensajeBandeja } from "../../../functions/src/bandeja/tipos";
 export {
   ventanaAbierta,
   MAX_TEXTO,
+  MAX_PIE,
+  ACEPTA_ARCHIVOS,
+  revisarArchivo,
   vistaPrevia,
   type Adjunto,
   type EstadoMensaje,
