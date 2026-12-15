@@ -1,4 +1,5 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { logger } from "firebase-functions/v2";
 import { z } from "zod";
 import { assertAdmin } from "../../auth/adminGuard";
 import { urlTemporal } from "../../storage/dealFiles";
@@ -8,13 +9,15 @@ import { COL } from "../../kyc/config";
 import { actorAdmin, porAdmin } from "../../kyc/actor";
 import { aJson } from "../../kyc/serializar";
 import { cargarCatalogo } from "../../kyc/catalogo/catalog";
-import { logActivity } from "../../kyc/lib/activityLog";
+import { logActivity, SISTEMA } from "../../kyc/lib/activityLog";
 import { normalizeEmail, pareceCorreo } from "../../kyc/lib/text";
 import { fechaLarga, mexicoDateIso } from "../../kyc/lib/mexicoTime";
 import { enviarYRegistrar, urlFormulario } from "../../kyc/correos/notify";
 import { invitacion, recordatorio } from "../../kyc/correos/templates";
 import { expedientes, nombreTienda, nuevoToken, porId, venceEnDias } from "../../kyc/expedientes/repository";
-import { claveNombre, FOLIO_VALIDO, normalizarFolio } from "../../kyc/expedientes/folio";
+import { claveNombre, FOLIO_VALIDO, normalizarFolio, tiendaParaConcesionario } from "../../kyc/expedientes/folio";
+import { normalizarTelefono } from "../../kyc/expedientes/contacto";
+import { invitarPorWhatsapp } from "../../kyc/whatsapp";
 import { driveConfigurado, renombrarCarpetaTienda } from "../../kyc/drive";
 import { reevaluarExpediente } from "../../kyc/expedientes/evaluate";
 import { tipoPersonaValido } from "../../kyc/expedientes/sanitize";
@@ -25,7 +28,10 @@ import type { DocumentoSubido, Expediente } from "../../kyc/expedientes/types";
  * de quien da de alta tiendas. Cualquier admin (super u operador); la
  * configuración vive en kycConfig.ts y es solo de super admins.
  */
-const OPCIONES = { region: "us-central1", secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN"] };
+const OPCIONES = {
+  region: "us-central1",
+  secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN", "HUBSPOT_PRIVATE_APP_TOKEN"],
+};
 
 /** El folio de la tienda: solo dígitos, o vacío / null para «todavía sin folio». */
 const FolioSchema = z
@@ -39,6 +45,8 @@ const FolioSchema = z
  * sin folio, por nombre entre los que tampoco tienen (si no, compartirían carpeta en Drive).
  */
 async function verificarTiendaUnica(numero: string | null, nombre: string, excepto?: string) {
+  // Sin folio ni nombre (el concesionario todavía no lo escribe) no hay con qué comparar.
+  if (!numero && !nombre.trim()) return;
   const activos = (await expedientes().where("numeroTienda", "==", numero).get()).docs.filter(
     (d) => d.id !== excepto && (d.data() as Expediente).estado !== "cancelado",
   );
@@ -51,35 +59,105 @@ async function verificarTiendaUnica(numero: string | null, nombre: string, excep
     );
 }
 
+/** Un teléfono de WhatsApp válido, ya en formato internacional («+525512345678»). */
+const TelefonoSchema = z
+  .string()
+  .trim()
+  .transform((v, ctx) => {
+    const t = normalizarTelefono(v);
+    if (!t) {
+      ctx.addIssue({ code: "custom", message: "El teléfono no es válido: escribe los 10 dígitos (o la lada del país con +)." });
+      return z.NEVER;
+    }
+    return t;
+  });
+
+/**
+ * Un expediente nace solo con el contacto del concesionario (nombre, correo y
+ * teléfono): el nombre de la tienda, el tipo de persona y todo lo demás los
+ * captura el concesionario en su formulario, y Aviva puede corregirlos desde el
+ * expediente. El resto de los campos sigue siendo opcional para quien llame a la
+ * función con más datos.
+ */
 const CrearSchema = z.object({
   concesionarioId: z.string().optional(),
   /** Opcional: la tienda nueva aún no tiene folio (lo asigna AOS al darla de alta). */
   numeroTienda: FolioSchema.optional(),
-  nombreTienda: z.string().trim().min(1).max(120),
+  nombreTienda: z.string().trim().max(120).default(""),
   ciudad: z.string().trim().max(120).default(""),
-  modelo: z.enum(["estandar", "tablet"]),
+  modelo: z.enum(["estandar", "tablet"]).default("estandar"),
   tipoPersona: z.string().optional(),
   contacto: z.object({
-    nombre: z.string().trim().min(1).max(160),
+    nombre: z.string().trim().min(1, "Escribe el nombre del contacto.").max(160),
     email: z.string().trim(),
-    telefono: z.string().trim().max(30).optional(),
+    telefono: TelefonoSchema,
   }),
   enviarInvitacion: z.boolean().default(true),
 });
 
-async function mandarInvitacion(id: string, exp: Expediente): Promise<boolean> {
+/** Qué salió de la invitación, para que el panel lo diga. */
+interface ResultadoInvitacion {
+  correoEnviado: boolean;
+  whatsappEnviado: boolean;
+  /** Por qué no salió el WhatsApp, o un aviso (el contacto de HubSpot tiene otro teléfono). */
+  whatsappAviso: string | null;
+}
+
+/** La invitación por correo y por WhatsApp (la plantilla la manda un workflow de HubSpot; ver kyc/whatsapp.ts). */
+async function mandarInvitacion(id: string, exp: Expediente): Promise<ResultadoInvitacion> {
   const correo = await invitacion({
     nombre: exp.contacto.nombre.split(" ")[0],
-    tienda: nombreTienda(exp),
+    tienda: tiendaParaConcesionario(exp),
     url: urlFormulario(exp.formToken),
     venceEl: fechaLarga(mexicoDateIso(exp.tokenVenceEl.toDate())),
   });
-  return enviarYRegistrar(id, "invitacion", correo, exp.contacto.email);
+  const correoEnviado = await enviarYRegistrar(id, "invitacion", correo, exp.contacto.email);
+
+  const telefono = normalizarTelefono(exp.contacto.telefono);
+  if (!telefono) {
+    return { correoEnviado, whatsappEnviado: false, whatsappAviso: "El expediente no tiene un teléfono válido: no se mandó WhatsApp." };
+  }
+  try {
+    const r = await invitarPorWhatsapp({
+      nombre: exp.contacto.nombre,
+      email: exp.contacto.email,
+      telefono,
+      enlace: urlFormulario(exp.formToken),
+    });
+    const aviso = r.telefonoDistinto
+      ? `El contacto ya existía en HubSpot con el teléfono ${r.telefonoDistinto}: el WhatsApp va a ese número. Si es otro, corrígelo en HubSpot y reenvía la invitación.`
+      : null;
+    await logActivity({
+      expedienteId: id,
+      tipo: "whatsapp_invitacion",
+      nivel: aviso ? "aviso" : "info",
+      mensaje: `Se pidió a HubSpot la plantilla de WhatsApp con la invitación (contacto ${r.contactoId})${aviso ? `. ${aviso}` : ""}`,
+      actor: SISTEMA,
+    });
+    return { correoEnviado, whatsappEnviado: true, whatsappAviso: aviso };
+  } catch (err) {
+    logger.error(`kyc: no se pudo pedir el WhatsApp del expediente ${id}`, err);
+    const detalle = err instanceof Error ? err.message.slice(0, 300) : String(err);
+    await logActivity({
+      expedienteId: id,
+      tipo: "whatsapp_invitacion_fallo",
+      nivel: "error",
+      mensaje: `No se pudo pedir a HubSpot el WhatsApp de la invitación: ${detalle}`,
+      actor: SISTEMA,
+    });
+    return {
+      correoEnviado,
+      whatsappEnviado: false,
+      whatsappAviso: "No se pudo mandar el WhatsApp: HubSpot no aceptó el contacto. Revisa la bitácora del expediente.",
+    };
+  }
 }
 
 export const adminKycCrear = onCall(OPCIONES, async (request) => {
   const user = assertAdmin(request);
-  const data = CrearSchema.parse(request.data);
+  const r = CrearSchema.safeParse(request.data);
+  if (!r.success) throw new HttpsError("invalid-argument", r.error.issues[0]?.message ?? "Datos inválidos.");
+  const data = r.data;
   const email = normalizeEmail(data.contacto.email);
   if (!pareceCorreo(email)) throw new HttpsError("invalid-argument", "El correo del contacto no es válido.");
   const numero = normalizarFolio(data.numeroTienda);
@@ -94,11 +172,11 @@ export const adminKycCrear = onCall(OPCIONES, async (request) => {
     ciudad: data.ciudad,
     modelo: data.modelo,
     tipoPersona: tipoPersonaValido(data.tipoPersona),
-    contacto: { nombre: data.contacto.nombre, email, telefono: data.contacto.telefono ?? "" },
+    contacto: { nombre: data.contacto.nombre, email, telefono: data.contacto.telefono },
     estado: "invitado",
     formToken: nuevoToken(),
     tokenVenceEl: await venceEnDias(),
-    respuestas: { tienda_nombre: data.nombreTienda },
+    respuestas: data.nombreTienda ? { tienda_nombre: data.nombreTienda } : {},
     declaraciones: null,
     checks: [],
     resumen: {
@@ -119,13 +197,15 @@ export const adminKycCrear = onCall(OPCIONES, async (request) => {
   await logActivity({
     expedienteId: ref.id,
     tipo: "expediente_creado",
-    mensaje: `Se creó el expediente de ${nombreTienda({ numeroTienda: numero, nombreTienda: data.nombreTienda })}${numero ? "" : " (sin folio todavía)"} (${data.modelo})`,
+    mensaje: `Se creó el expediente de ${nombreTienda({ numeroTienda: numero, nombreTienda: data.nombreTienda, contacto: exp.contacto })}${numero ? "" : " (sin folio todavía)"} (${data.modelo})`,
     actor: actorAdmin(user),
   });
   await reevaluarExpediente(ref.id);
   const creado = (await ref.get()).data() as Expediente;
-  const enviado = data.enviarInvitacion ? await mandarInvitacion(ref.id, creado) : false;
-  return { id: ref.id, link: urlFormulario(creado.formToken), correoEnviado: enviado };
+  const invitado: ResultadoInvitacion = data.enviarInvitacion
+    ? await mandarInvitacion(ref.id, creado)
+    : { correoEnviado: false, whatsappEnviado: false, whatsappAviso: null };
+  return { id: ref.id, link: urlFormulario(creado.formToken), ...invitado };
 });
 
 export const adminKycReenviarInvitacion = onCall(OPCIONES, async (request) => {
@@ -152,8 +232,8 @@ export const adminKycReenviarInvitacion = onCall(OPCIONES, async (request) => {
       : "Se renovó la vigencia del enlace",
     actor: actorAdmin(user),
   });
-  const enviado = await mandarInvitacion(expedienteId, fresh);
-  return { link: urlFormulario(fresh.formToken), correoEnviado: enviado };
+  const invitado = await mandarInvitacion(expedienteId, fresh);
+  return { link: urlFormulario(fresh.formToken), ...invitado };
 });
 
 export const adminKycRecordatorio = onCall(OPCIONES, async (request) => {
@@ -163,7 +243,7 @@ export const adminKycRecordatorio = onCall(OPCIONES, async (request) => {
   const r = await reevaluarExpediente(expedienteId);
   const correo = await recordatorio({
     nombre: exp.contacto.nombre.split(" ")[0],
-    tienda: nombreTienda(exp),
+    tienda: tiendaParaConcesionario(exp),
     url: urlFormulario(exp.formToken),
     faltantes: [...r.faltanPreguntas, ...r.faltanDocumentos],
   });
@@ -179,7 +259,13 @@ export const adminKycRecordatorio = onCall(OPCIONES, async (request) => {
 
 const ActualizarSchema = z.object({
   expedienteId: z.string(),
-  nombreTienda: z.string().trim().min(1).max(120).optional(),
+  /** Vacío: no se cambia (el nombre lo escribe el concesionario; Aviva solo lo corrige). */
+  nombreTienda: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((v) => v || undefined),
   /** Asignar (o corregir) el folio cuando AOS da de alta la tienda. Vacío o null: quitarlo. */
   numeroTienda: FolioSchema.optional(),
   /** Ligar el expediente a la tienda de Paydesk (paydesk_concesionarios) cuando ya existe. null: desligar. */
@@ -187,7 +273,12 @@ const ActualizarSchema = z.object({
   ciudad: z.string().trim().max(120).optional(),
   modelo: z.enum(["estandar", "tablet"]).optional(),
   contacto: z
-    .object({ nombre: z.string().trim().min(1), email: z.string().trim(), telefono: z.string().optional() })
+    .object({
+      nombre: z.string().trim().min(1),
+      email: z.string().trim(),
+      // Los expedientes de antes podían no tener teléfono: vacío se queda vacío.
+      telefono: z.union([z.literal(""), TelefonoSchema]).default(""),
+    })
     .optional(),
 });
 
@@ -201,6 +292,9 @@ export const adminKycActualizar = onCall(OPCIONES, async (request) => {
     throw new HttpsError("invalid-argument", "El correo del contacto no es válido.");
 
   const cambios: Record<string, unknown> = { ...resto };
+  // El nombre vive también en las respuestas del formulario (lo usa el convenio): se cambian juntos.
+  if (resto.nombreTienda) cambios["respuestas.tienda_nombre"] = resto.nombreTienda;
+  else delete cambios.nombreTienda;
   if (resto.contacto) cambios.contacto = { ...resto.contacto, email: normalizeEmail(resto.contacto.email) };
   // Al ligarla a la tienda de Paydesk, el folio sale de ahí (el que AOS le pasó a HubSpot) si no se escribió otro.
   let folio = numeroTienda === undefined ? undefined : normalizarFolio(numeroTienda);

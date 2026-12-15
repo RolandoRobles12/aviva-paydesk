@@ -22,17 +22,28 @@ export interface DetalleKyc {
 }
 
 /** Un expediente: revisión de documentos, datos capturados, convenio y bitácora. */
+/** Qué salió de la invitación (correo y WhatsApp), en una línea para el aviso de arriba. */
+function resultadoInvitacion(
+  inicio: string,
+  r: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null },
+): { ok: boolean; texto: string } {
+  const correo = r.correoEnviado ? "La invitación salió por correo" : "El correo no salió";
+  const whatsapp = r.whatsappEnviado ? "se pidió el WhatsApp a HubSpot" : "el WhatsApp no salió";
+  const aviso = r.whatsappAviso ? ` ${r.whatsappAviso}` : "";
+  const ok = !!r.correoEnviado && !!r.whatsappEnviado && !r.whatsappAviso;
+  const salida = !r.correoEnviado && !r.whatsappEnviado ? " Copia el enlace y mándaselo al concesionario." : "";
+  return { ok, texto: `${inicio} ${correo} y ${whatsapp}.${aviso}${salida}` };
+}
+
 export function ExpedienteKycPage() {
   const { id = "", seccion } = useParams<{ id: string; seccion?: string }>();
-  const location = useLocation() as { state?: { correoEnviado?: boolean; recienCreado?: boolean } };
+  const location = useLocation() as {
+    state?: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; recienCreado?: boolean };
+  };
   const [detalle, setDetalle] = useState<DetalleKyc | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(
-    location.state?.recienCreado
-      ? location.state.correoEnviado
-        ? { ok: true, texto: "Expediente creado y la invitación salió por correo." }
-        : { ok: false, texto: "Expediente creado. El correo no salió: copia el enlace y mándaselo al concesionario." }
-      : null,
+    location.state?.recienCreado ? resultadoInvitacion("Expediente creado.", location.state) : null,
   );
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [editar, setEditar] = useState(false);
@@ -55,8 +66,9 @@ export function ExpedienteKycPage() {
       setOcupado(fn);
       setMensaje(null);
       try {
-        const r = await llamar<{ correoEnviado?: boolean; driveError?: string | null }>(fn, datos);
-        if (r?.correoEnviado === false) setMensaje({ ok: false, texto: `${ok} Pero el correo no salió: revisa la bitácora.` });
+        const r = await llamar<{ correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; driveError?: string | null }>(fn, datos);
+        if (r?.whatsappEnviado !== undefined) setMensaje(resultadoInvitacion(ok, r));
+        else if (r?.correoEnviado === false) setMensaje({ ok: false, texto: `${ok} Pero el correo no salió: revisa la bitácora.` });
         else if (r?.driveError) setMensaje({ ok: false, texto: `${ok} Pero no se pudo guardar en Drive: ${r.driveError}` });
         else setMensaje({ ok: true, texto: ok });
         await recargar();
@@ -298,7 +310,7 @@ function EditarModal({ exp, onClose, accion }: { exp: Expediente; onClose: () =>
           <section className="adm-modal__seccion">
             <label className="adm-field">
               <span className="adm-field__label">Nombre de la tienda</span>
-              <input required value={f.nombreTienda} onChange={set("nombreTienda")} />
+              <input value={f.nombreTienda} placeholder="Lo escribe el concesionario en su formulario" onChange={set("nombreTienda")} />
             </label>
             <label className="adm-field">
               <span className="adm-field__label">Ciudad</span>
@@ -320,8 +332,8 @@ function EditarModal({ exp, onClose, accion }: { exp: Expediente; onClose: () =>
               <input type="email" required value={f.email} onChange={set("email")} />
             </label>
             <label className="adm-field">
-              <span className="adm-field__label">Teléfono</span>
-              <input value={f.telefono} onChange={set("telefono")} />
+              <span className="adm-field__label">Teléfono (WhatsApp)</span>
+              <input type="tel" value={f.telefono} placeholder="10 dígitos" onChange={set("telefono")} />
             </label>
           </section>
         </div>
@@ -359,7 +371,7 @@ function FolioModal({ exp, onClose, accion }: { exp: Expediente; onClose: () => 
   }
   const limpio = numero.trim();
   const valido = !limpio || FOLIO_VALIDO.test(limpio);
-  const vista = nombreTienda({ numeroTienda: limpio ? limpio.padStart(4, "0") : null, nombreTienda: exp.nombreTienda });
+  const vista = nombreTienda({ numeroTienda: limpio ? limpio.padStart(4, "0") : null, nombreTienda: exp.nombreTienda, contacto: exp.contacto });
   return (
     <Modal onClose={onClose} className="modal-panel--tienda">
       <form

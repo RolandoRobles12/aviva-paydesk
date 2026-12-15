@@ -4,3 +4,4 @@
  * tienda. Mientras tanto la tienda se nombra solo por su nombre.
  */
 export { nombreTienda, FOLIO_VALIDO } from "../../../functions/src/kyc/expedientes/folio";
+export { normalizarTelefono } from "../../../functions/src/kyc/expedientes/contacto";

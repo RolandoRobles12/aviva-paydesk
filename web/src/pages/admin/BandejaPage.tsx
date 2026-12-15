@@ -22,6 +22,7 @@ import {
   type RespuestaHilo,
   type RespuestaHilos,
 } from "../../bandeja/tipos";
+import { nombreTienda } from "../../kyc/folio";
 import "../../styles/bandeja.css";
 
 /**
@@ -777,8 +778,8 @@ function LigarTienda({ hilo, onClose, onGuardar }: { hilo: Hilo; onClose: () => 
     adminListConcesionariosCallable()
       .then((r) => setTiendas(r.data.concesionarios.filter((t) => !t.prueba).map((t) => ({ id: t.concesionarioId, nombre: `${t.numero ? `${t.numero} · ` : ""}${t.nombre}` }))))
       .catch(() => setTiendas([]));
-    llamar<{ expedientes: Array<{ id: string; numeroTienda: string | null; nombreTienda: string; estado: string; concesionarioId: string | null }> }>("adminKycListar")
-      .then((r) => setExpedientes(r.expedientes.filter((e) => e.estado !== "cancelado" && !e.concesionarioId).map((e) => ({ id: e.id, nombre: `${e.numeroTienda ? `${e.numeroTienda} ` : ""}${e.nombreTienda}` }))))
+    llamar<{ expedientes: Array<{ id: string; numeroTienda: string | null; nombreTienda: string; estado: string; concesionarioId: string | null; contacto?: { nombre?: string } }> }>("adminKycListar")
+      .then((r) => setExpedientes(r.expedientes.filter((e) => e.estado !== "cancelado" && !e.concesionarioId).map((e) => ({ id: e.id, nombre: nombreTienda(e) }))))
       .catch(() => setExpedientes([]));
   }, []);
   return (

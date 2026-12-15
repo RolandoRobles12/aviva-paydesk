@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { adminListConcesionariosCallable } from "../../../lib/firebase";
-import type { AdminConcesionario } from "../../../types/admin";
 import { Badge, Cargando, EmptyState, Field, Notice, PageHeader } from "../../../components/admin/ui";
 import { Modal } from "../../../components/Modal";
 import { llamar, mensajeError } from "../../../kyc/api";
 import { BarraAvance, SemaforoKyc, fechaCorta } from "../../../kyc/componentes";
-import { nombreTienda } from "../../../kyc/folio";
+import { nombreTienda, normalizarTelefono } from "../../../kyc/folio";
 import { NOMBRE_ESTADO, NOMBRE_TIPO_PERSONA, type EstadoExpediente, type ExpedienteFila, type Semaforo } from "../../../kyc/tipos";
 
 export const TONO_ESTADO: Record<EstadoExpediente, "ok" | "warn" | "error" | "neutro"> = {
@@ -164,39 +162,28 @@ export function ExpedientesKycPage() {
 
 function NuevoExpediente({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const [tiendas, setTiendas] = useState<AdminConcesionario[]>([]);
-  const [f, setF] = useState({ concesionarioId: "", numeroTienda: "", nombreTienda: "", ciudad: "", modelo: "estandar", tipoPersona: "", nombre: "", email: "", telefono: "", enviar: true });
+  const [f, setF] = useState({ nombre: "", email: "", telefono: "" });
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-
-  useEffect(() => {
-    adminListConcesionariosCallable()
-      .then((r) => setTiendas(r.data.concesionarios.filter((t) => !t.prueba)))
-      .catch(() => setTiendas([]));
-  }, []);
-
-  function elegirTienda(id: string) {
-    const t = tiendas.find((x) => x.concesionarioId === id);
-    setF((x) => ({ ...x, concesionarioId: id, numeroTienda: t?.numero ?? x.numeroTienda, nombreTienda: t ? t.nombre.replace(/^Construrama\s+/i, "") : x.nombreTienda }));
-  }
+  const telefonoValido = !!normalizarTelefono(f.telefono);
 
   async function crear(e: React.FormEvent) {
     e.preventDefault();
+    if (!telefonoValido) {
+      setError("El teléfono no es válido: escribe los 10 dígitos (o la lada del país con +).");
+      return;
+    }
     setGuardando(true);
     setError(null);
     try {
-      const r = await llamar<{ id: string; correoEnviado: boolean }>("adminKycCrear", {
-        concesionarioId: f.concesionarioId || undefined,
-        numeroTienda: f.numeroTienda.trim() || null,
-        nombreTienda: f.nombreTienda,
-        ciudad: f.ciudad,
-        modelo: f.modelo,
-        tipoPersona: f.tipoPersona || undefined,
+      const r = await llamar<{ id: string; correoEnviado: boolean; whatsappEnviado: boolean; whatsappAviso: string | null }>("adminKycCrear", {
         contacto: { nombre: f.nombre, email: f.email, telefono: f.telefono },
-        enviarInvitacion: f.enviar,
+        enviarInvitacion: true,
       });
-      navigate(`/admin/expedientes/${r.id}`, { state: { correoEnviado: r.correoEnviado, recienCreado: true } });
+      navigate(`/admin/expedientes/${r.id}`, {
+        state: { correoEnviado: r.correoEnviado, whatsappEnviado: r.whatsappEnviado, whatsappAviso: r.whatsappAviso, recienCreado: true },
+      });
     } catch (err) {
       setError(mensajeError(err));
       setGuardando(false);
@@ -208,60 +195,22 @@ function NuevoExpediente({ onClose }: { onClose: () => void }) {
       <form className="adm-modal" onSubmit={crear}>
         <header className="adm-modal__cabeza">
           <h3>Nuevo expediente</h3>
-          <p className="adm-field__ayuda">El concesionario recibe por correo un enlace para capturar sus datos y subir sus documentos.</p>
+          <p className="adm-field__ayuda">
+            Al crearlo, el concesionario recibe por correo y por WhatsApp el enlace para capturar los datos de su tienda y subir sus documentos. El nombre de la tienda, el tipo de persona y lo demás los llena él; desde el expediente puedes corregirlos.
+          </p>
         </header>
         <div className="adm-modal__cuerpo">
           <section className="adm-modal__seccion">
-            <Field label="Tienda en Paydesk" htmlFor="kyc-tienda" ayuda="Lo normal es «Tienda nueva»: el expediente se integra antes de dar de alta la tienda. Elige una tienda solo si ya opera en Paydesk.">
-              <select id="kyc-tienda" value={f.concesionarioId} onChange={(e) => elegirTienda(e.target.value)}>
-                <option value="">Tienda nueva</option>
-                {tiendas.map((t) => (
-                  <option key={t.concesionarioId} value={t.concesionarioId}>
-                    {t.numero ? `${t.numero} · ` : ""}
-                    {t.nombre}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Folio de la tienda (opcional)" htmlFor="kyc-num" ayuda="Déjalo vacío si la tienda todavía no se da de alta en AOS. Se asigna después, desde el expediente.">
-              <input id="kyc-num" inputMode="numeric" pattern="\d{1,6}" placeholder="Sin folio todavía" value={f.numeroTienda} onChange={set("numeroTienda")} />
-            </Field>
-            <Field label="Nombre de la tienda" htmlFor="kyc-nom" ayuda="Su carpeta en Drive se llamará «Tequila» y, cuando tenga folio, «0046 Tequila».">
-              <input id="kyc-nom" required placeholder="Tequila" value={f.nombreTienda} onChange={set("nombreTienda")} />
-            </Field>
-            <Field label="Ciudad" htmlFor="kyc-ciudad">
-              <input id="kyc-ciudad" value={f.ciudad} onChange={set("ciudad")} />
-            </Field>
-            <Field label="Modelo de convenio" htmlFor="kyc-modelo" ayuda="El MODELO 2.0 agrega la compra de la tableta y el programa Merchand Fee.">
-              <select id="kyc-modelo" value={f.modelo} onChange={set("modelo")}>
-                <option value="estandar">Estándar</option>
-                <option value="tablet">MODELO 2.0 (equipo tablet)</option>
-              </select>
-            </Field>
-            <Field label="Tipo de persona" htmlFor="kyc-tipo" ayuda="Si no lo sabes, lo elige el concesionario.">
-              <select id="kyc-tipo" value={f.tipoPersona} onChange={set("tipoPersona")}>
-                <option value="">Lo elige el concesionario</option>
-                <option value="PF">Persona física</option>
-                <option value="PFAE">PF con actividad empresarial</option>
-                <option value="PM">Persona moral</option>
-              </select>
-            </Field>
-          </section>
-          <section className="adm-modal__seccion">
             <h4 className="adm-modal__titulo">Contacto del concesionario</h4>
             <Field label="Nombre" htmlFor="kyc-cnom">
-              <input id="kyc-cnom" required value={f.nombre} onChange={set("nombre")} />
+              <input id="kyc-cnom" required autoComplete="off" value={f.nombre} onChange={set("nombre")} />
             </Field>
             <Field label="Correo" htmlFor="kyc-cmail">
-              <input id="kyc-cmail" type="email" required value={f.email} onChange={set("email")} />
+              <input id="kyc-cmail" type="email" required autoComplete="off" value={f.email} onChange={set("email")} />
             </Field>
-            <Field label="Teléfono" htmlFor="kyc-ctel">
-              <input id="kyc-ctel" type="tel" value={f.telefono} onChange={set("telefono")} />
+            <Field label="Teléfono (WhatsApp)" htmlFor="kyc-ctel" ayuda="10 dígitos. Para otro país, con + y su lada.">
+              <input id="kyc-ctel" type="tel" required autoComplete="off" placeholder="55 1234 5678" value={f.telefono} onChange={set("telefono")} />
             </Field>
-            <label className="adm-switch">
-              <input type="checkbox" checked={f.enviar} onChange={(e) => setF((x) => ({ ...x, enviar: e.target.checked }))} />
-              Enviar la invitación por correo ahora
-            </label>
           </section>
           {error && <Notice tono="error">{error}</Notice>}
         </div>

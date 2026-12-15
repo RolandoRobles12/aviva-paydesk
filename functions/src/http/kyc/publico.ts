@@ -105,8 +105,13 @@ export const kycGuardarFormulario = onCall(OPCIONES, async (request) => {
     if (!t) throw new HttpsError("invalid-argument", "Tipo de persona no válido.");
     update.tipoPersona = t;
   }
-  if (data.respuestas)
-    update.respuestas = { ...(exp.respuestas ?? {}), ...limpiarRespuestas(catalogo, data.respuestas) };
+  if (data.respuestas) {
+    const respuestas = { ...(exp.respuestas ?? {}), ...limpiarRespuestas(catalogo, data.respuestas) };
+    update.respuestas = respuestas;
+    // El nombre de la tienda lo escribe el concesionario: es el que se ve en el panel, Slack y Drive.
+    const nombre = typeof respuestas.tienda_nombre === "string" ? respuestas.tienda_nombre.trim().slice(0, 120) : "";
+    if (nombre && nombre !== exp.nombreTienda) update.nombreTienda = nombre;
+  }
   if (data.declaraciones)
     update.declaraciones = { ...data.declaraciones, aceptadoEl: FieldValue.serverTimestamp() };
   if (exp.estado === "invitado") update.estado = "en_captura";
