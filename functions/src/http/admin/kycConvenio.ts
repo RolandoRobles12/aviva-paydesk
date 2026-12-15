@@ -9,6 +9,8 @@ import type { FirmanteZapSign } from "../../kyc/expedientes/types";
 import { VARIABLES } from "../../kyc/convenio/variables";
 import { agregarFirmante, crearDocumento, simularFirmaCompleta } from "../../kyc/convenio/zapsign";
 import { mandarLinkFirma, prepararContrato, sincronizar } from "../../kyc/convenio/firma";
+import { urlFormulario } from "../../kyc/correos/notify";
+import { avisarPorWhatsapp } from "../../kyc/whatsapp";
 
 /**
  * El paso del convenio: Legal ve la Carátula (lo que capturó el concesionario
@@ -18,7 +20,7 @@ import { mandarLinkFirma, prepararContrato, sincronizar } from "../../kyc/conven
  */
 const OPCIONES = {
   region: "us-central1",
-  secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN", "ZAPSIGN_API_TOKEN"],
+  secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN", "ZAPSIGN_API_TOKEN", "HUBSPOT_PRIVATE_APP_TOKEN"],
 };
 
 export const adminKycVistaConvenio = onCall(OPCIONES, async (request) => {
@@ -141,9 +143,14 @@ export const adminKycEnviarConvenio = onCall({ ...OPCIONES, timeoutSeconds: 120 
     const ahora = p.cfg.ordenFirmas ? firmantes.filter((f) => f.rol === "concesionario") : firmantes;
     for (const f of ahora) await mandarLinkFirma(expedienteId, p.exp, f);
   }
+  // Por WhatsApp, al contacto: su liga de firma si él firma; si no, la de su formulario (los firmantes reciben la suya por correo).
+  const propia = firmantes.find((f) => f.rol === "concesionario" && f.email.trim().toLowerCase() === p.exp.contacto.email.trim().toLowerCase());
+  const w = await avisarPorWhatsapp(expedienteId, p.exp, "convenio", propia?.signUrl || urlFormulario(p.exp.formToken));
   return {
     docToken: doc.token,
     firmantes: firmantes.map(({ nombre, email, rol, signUrl }) => ({ nombre, email, rol, signUrl })),
+    whatsappEnviado: w.enviado,
+    whatsappAviso: w.aviso,
   };
 });
 

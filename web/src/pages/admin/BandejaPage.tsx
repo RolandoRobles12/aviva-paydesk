@@ -394,6 +394,11 @@ function Conversacion({
           <button type="button" className="wa-boton-texto" onClick={() => setLigar(true)}>
             {hilo.tienda ? "Cambiar tienda" : "Ligar tienda"}
           </button>
+          {hilo.tienda?.tipo === "expediente" && (
+            <Link className="wa-boton-texto" to={`/admin/expedientes/${hilo.tienda.id}`}>
+              Ver expediente
+            </Link>
+          )}
           {datos?.urlHubspot && (
             <a className="wa-boton-texto" href={datos.urlHubspot} target="_blank" rel="noreferrer">
               Abrir en HubSpot

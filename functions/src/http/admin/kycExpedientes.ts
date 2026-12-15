@@ -1,5 +1,4 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { logger } from "firebase-functions/v2";
 import { z } from "zod";
 import { assertAdmin } from "../../auth/adminGuard";
 import { urlTemporal } from "../../storage/dealFiles";
@@ -9,7 +8,7 @@ import { COL } from "../../kyc/config";
 import { actorAdmin, porAdmin } from "../../kyc/actor";
 import { aJson } from "../../kyc/serializar";
 import { cargarCatalogo } from "../../kyc/catalogo/catalog";
-import { logActivity, SISTEMA } from "../../kyc/lib/activityLog";
+import { logActivity } from "../../kyc/lib/activityLog";
 import { normalizeEmail, pareceCorreo } from "../../kyc/lib/text";
 import { fechaLarga, mexicoDateIso } from "../../kyc/lib/mexicoTime";
 import { enviarYRegistrar, urlFormulario } from "../../kyc/correos/notify";
@@ -17,7 +16,8 @@ import { invitacion, recordatorio } from "../../kyc/correos/templates";
 import { expedientes, nombreTienda, nuevoToken, porId, venceEnDias } from "../../kyc/expedientes/repository";
 import { claveNombre, FOLIO_VALIDO, normalizarFolio, tiendaParaConcesionario } from "../../kyc/expedientes/folio";
 import { normalizarTelefono } from "../../kyc/expedientes/contacto";
-import { invitarPorWhatsapp } from "../../kyc/whatsapp";
+import { avisarPorWhatsapp } from "../../kyc/whatsapp";
+import { COL as COL_BANDEJA } from "../../bandeja/config";
 import { driveConfigurado, renombrarCarpetaTienda } from "../../kyc/drive";
 import { reevaluarExpediente } from "../../kyc/expedientes/evaluate";
 import { tipoPersonaValido } from "../../kyc/expedientes/sanitize";
@@ -105,52 +105,16 @@ interface ResultadoInvitacion {
 
 /** La invitación por correo y por WhatsApp (la plantilla la manda un workflow de HubSpot; ver kyc/whatsapp.ts). */
 async function mandarInvitacion(id: string, exp: Expediente): Promise<ResultadoInvitacion> {
+  const url = urlFormulario(exp.formToken);
   const correo = await invitacion({
     nombre: exp.contacto.nombre.split(" ")[0],
     tienda: tiendaParaConcesionario(exp),
-    url: urlFormulario(exp.formToken),
+    url,
     venceEl: fechaLarga(mexicoDateIso(exp.tokenVenceEl.toDate())),
   });
   const correoEnviado = await enviarYRegistrar(id, "invitacion", correo, exp.contacto.email);
-
-  const telefono = normalizarTelefono(exp.contacto.telefono);
-  if (!telefono) {
-    return { correoEnviado, whatsappEnviado: false, whatsappAviso: "El expediente no tiene un teléfono válido: no se mandó WhatsApp." };
-  }
-  try {
-    const r = await invitarPorWhatsapp({
-      nombre: exp.contacto.nombre,
-      email: exp.contacto.email,
-      telefono,
-      enlace: urlFormulario(exp.formToken),
-    });
-    const aviso = r.telefonoDistinto
-      ? `El contacto ya existía en HubSpot con el teléfono ${r.telefonoDistinto}: el WhatsApp va a ese número. Si es otro, corrígelo en HubSpot y reenvía la invitación.`
-      : null;
-    await logActivity({
-      expedienteId: id,
-      tipo: "whatsapp_invitacion",
-      nivel: aviso ? "aviso" : "info",
-      mensaje: `Se pidió a HubSpot la plantilla de WhatsApp con la invitación (contacto ${r.contactoId})${aviso ? `. ${aviso}` : ""}`,
-      actor: SISTEMA,
-    });
-    return { correoEnviado, whatsappEnviado: true, whatsappAviso: aviso };
-  } catch (err) {
-    logger.error(`kyc: no se pudo pedir el WhatsApp del expediente ${id}`, err);
-    const detalle = err instanceof Error ? err.message.slice(0, 300) : String(err);
-    await logActivity({
-      expedienteId: id,
-      tipo: "whatsapp_invitacion_fallo",
-      nivel: "error",
-      mensaje: `No se pudo pedir a HubSpot el WhatsApp de la invitación: ${detalle}`,
-      actor: SISTEMA,
-    });
-    return {
-      correoEnviado,
-      whatsappEnviado: false,
-      whatsappAviso: "No se pudo mandar el WhatsApp: HubSpot no aceptó el contacto. Revisa la bitácora del expediente.",
-    };
-  }
+  const w = await avisarPorWhatsapp(id, exp, "invitacion", url);
+  return { correoEnviado, whatsappEnviado: w.enviado, whatsappAviso: w.aviso };
 }
 
 export const adminKycCrear = onCall(OPCIONES, async (request) => {
@@ -248,13 +212,14 @@ export const adminKycRecordatorio = onCall(OPCIONES, async (request) => {
     faltantes: [...r.faltanPreguntas, ...r.faltanDocumentos],
   });
   const ok = await enviarYRegistrar(expedienteId, "recordatorio", correo, exp.contacto.email);
+  const w = await avisarPorWhatsapp(expedienteId, exp, "recordatorio", urlFormulario(exp.formToken));
   await logActivity({
     expedienteId,
     tipo: "recordatorio",
     mensaje: "Se envió un recordatorio al concesionario",
     actor: actorAdmin(user),
   });
-  return { correoEnviado: ok };
+  return { correoEnviado: ok, whatsappEnviado: w.enviado, whatsappAviso: w.aviso };
 });
 
 const ActualizarSchema = z.object({
@@ -430,11 +395,27 @@ export const adminKycListar = onCall(OPCIONES, async (request) => {
 });
 
 /** Un expediente completo para revisarlo: datos, documentos, bitácora y el formulario vigente. */
+/**
+ * La conversación de WhatsApp del concesionario en la bandeja (para «Abrir chat»):
+ * la del contacto de HubSpot del expediente o la ligada al expediente o a su tienda.
+ * Si hay varias, la más reciente. null si todavía no escribe ni se le ha escrito.
+ */
+async function conversacion(expedienteId: string, exp: Expediente): Promise<{ threadId: string; ultimoMs: number } | null> {
+  const hilos = db.collection(COL_BANDEJA.hilos);
+  const consultas = [hilos.where("tienda.id", "in", [expedienteId, ...(exp.concesionarioId ? [exp.concesionarioId] : [])]).limit(20).get()];
+  if (exp.hubspotContactoId) consultas.push(hilos.where("contactoId", "==", exp.hubspotContactoId).limit(20).get());
+  const docs = (await Promise.all(consultas)).flatMap((q) => q.docs);
+  const mejor = docs
+    .map((d) => ({ threadId: d.id, ultimoMs: Number(d.data().ultimoMs ?? 0) }))
+    .sort((a, b) => b.ultimoMs - a.ultimoMs)[0];
+  return mejor ?? null;
+}
+
 export const adminKycDetalle = onCall(OPCIONES, async (request) => {
   assertAdmin(request);
   const { expedienteId } = parse(z.object({ expedienteId: z.string() }), request.data);
   const { exp } = await porId(expedienteId);
-  const [docs, bitacora, catalogo] = await Promise.all([
+  const [docs, bitacora, catalogo, chat] = await Promise.all([
     expedientes().doc(expedienteId).collection("documentos").get(),
     db
       .collection(COL.bitacora)
@@ -443,9 +424,11 @@ export const adminKycDetalle = onCall(OPCIONES, async (request) => {
       .limit(200)
       .get(),
     cargarCatalogo(),
+    conversacion(expedienteId, exp).catch(() => null),
   ]);
   return {
     expediente: aJson({ id: expedienteId, ...exp, linkFormulario: urlFormulario(exp.formToken) }),
+    chat,
     documentos: docs.docs.map((d) => aJson({ id: d.id, ...d.data() })),
     bitacora: bitacora.docs.map((d) => aJson({ id: d.id, ...d.data() })),
     catalogo,

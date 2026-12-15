@@ -14,7 +14,7 @@ export const kycZapsignWebhook = onRequest(
   {
     region: "us-central1",
     timeoutSeconds: 300,
-    secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN", "ZAPSIGN_API_TOKEN", "ZAPSIGN_WEBHOOK_SECRET"],
+    secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN", "ZAPSIGN_API_TOKEN", "ZAPSIGN_WEBHOOK_SECRET", "HUBSPOT_PRIVATE_APP_TOKEN"],
   },
   async (req, res) => {
     if (req.method !== "POST") {

@@ -56,6 +56,8 @@ export interface Expediente {
   modelo: ModeloConvenio;
   tipoPersona: TipoPersona | null;
   contacto: { nombre: string; email: string; telefono?: string };
+  /** El contacto de HubSpot del concesionario (lo deja el primer aviso por WhatsApp). */
+  hubspotContactoId?: string | null;
   estado: EstadoExpediente;
   formToken: string;
   tokenVenceEl: Timestamp;

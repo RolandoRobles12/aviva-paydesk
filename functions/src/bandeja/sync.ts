@@ -59,7 +59,18 @@ const ultimos10 = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "")
 async function buscarTienda(contactoId: string | null, email: string | null, telefono: string | null): Promise<TiendaLigada | null> {
   if (contactoId) {
     const manual = await db().collection(COL.contactos).doc(contactoId).get();
-    if (manual.exists) return (manual.data()?.tienda as TiendaLigada | null) ?? null;
+    if (manual.exists) {
+      const ligada = (manual.data()?.tienda as TiendaLigada | null) ?? null;
+      // Ligada a mano a un expediente que ya se volvió tienda (se ligó a la tienda de Paydesk): se muestra la tienda.
+      if (ligada?.tipo === "expediente") {
+        const e = (await db().collection("paydesk_kyc_expedientes").doc(ligada.id).get()).data();
+        if (e?.concesionarioId) {
+          const t = await concesionariosCollection().doc(String(e.concesionarioId)).get();
+          if (t.exists) return { tipo: "tienda", id: t.id, nombre: String(t.data()?.nombre ?? t.id), manual: true };
+        }
+      }
+      return ligada;
+    }
   }
   if (email) {
     const t = await concesionariosCollection().where("usuarios", "array-contains", email.toLowerCase()).limit(1).get();

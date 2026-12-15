@@ -10,6 +10,7 @@ import { porVencer, recordatorio } from "../kyc/correos/templates";
 import { cargarDocumentos, reevaluarExpediente } from "../kyc/expedientes/evaluate";
 import { nombreTienda, nuevoToken, venceEnDias } from "../kyc/expedientes/repository";
 import { tiendaParaConcesionario } from "../kyc/expedientes/folio";
+import { avisarPorWhatsapp } from "../kyc/whatsapp";
 import type { DocumentoSubido, Expediente } from "../kyc/expedientes/types";
 import type { ExtraccionCualquiera } from "../kyc/ocr/schemas";
 
@@ -39,7 +40,7 @@ export const kycDiario = onSchedule(
     timeZone: "America/Mexico_City",
     timeoutSeconds: 540,
     region: "us-central1",
-    secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN"],
+    secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN", "HUBSPOT_PRIVATE_APP_TOKEN"],
   },
   async () => {
     const { diasRecordatorio, diasAviso } = await config();
@@ -65,6 +66,7 @@ export const kycDiario = onSchedule(
           faltantes: [...r.faltanPreguntas, ...r.faltanDocumentos],
         });
         await enviarYRegistrar(d.id, "recordatorio_auto", correo, exp.contacto.email);
+        await avisarPorWhatsapp(d.id, exp, "recordatorio", urlFormulario(exp.formToken));
         await d.ref.update({ ultimoRecordatorioEl: FieldValue.serverTimestamp() });
       }
     }
@@ -113,6 +115,7 @@ export const kycDiario = onSchedule(
         ),
       });
       await enviarYRegistrar(d.id, "por_vencer", correo, exp.contacto.email);
+      await avisarPorWhatsapp(d.id, exp, "por_vencer", urlFormulario(token));
       await logActivity({
         expedienteId: d.id,
         tipo: "vencimientos",
