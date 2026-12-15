@@ -17,11 +17,24 @@ export function normalizarFolio(valor: string | null | undefined): string | null
 /** El folio son solo dígitos (de 1 a 6). */
 export const FOLIO_VALIDO = /^\d{1,6}$/;
 
-type ConFolio = { numeroTienda?: string | null; nombreTienda: string };
+type ConFolio = { numeroTienda?: string | null; nombreTienda: string; contacto?: { nombre?: string } | null };
 
-/** Cómo se nombra la tienda en el panel, los correos y Slack: «0046 Tequila» o, sin folio, «Tequila». */
+/**
+ * Cómo se nombra la tienda en el panel, los correos y Slack: «0046 Tequila» o, sin
+ * folio, «Tequila». El nombre lo escribe el concesionario en su formulario; hasta
+ * entonces, la tienda se nombra por su contacto («Tienda de Juan Pérez»).
+ */
 export const nombreTienda = (exp: ConFolio) =>
-  `${exp.numeroTienda ?? ""} ${exp.nombreTienda}`.trim();
+  `${exp.numeroTienda ?? ""} ${(exp.nombreTienda ?? "").trim() || sinNombre(exp)}`.trim();
+
+/** En los correos al concesionario: el nombre de su tienda o, si aún no lo escribe, «tu tienda». */
+export const tiendaParaConcesionario = (exp: ConFolio) =>
+  (exp.nombreTienda ?? "").trim() ? nombreTienda(exp) : "tu tienda";
+
+function sinNombre(exp: ConFolio): string {
+  const contacto = exp.contacto?.nombre?.trim();
+  return contacto ? `Tienda de ${contacto}` : "Tienda sin nombre";
+}
 
 /** La carpeta de la tienda en Drive: igual que nombreTienda, sin caracteres que Drive no acepta. */
 export const nombreCarpetaTienda = (exp: ConFolio) => nombreTienda(exp).replace(/[\\/]/g, "-");

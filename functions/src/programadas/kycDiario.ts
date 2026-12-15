@@ -9,6 +9,7 @@ import { enviarYRegistrar, urlFormulario } from "../kyc/correos/notify";
 import { porVencer, recordatorio } from "../kyc/correos/templates";
 import { cargarDocumentos, reevaluarExpediente } from "../kyc/expedientes/evaluate";
 import { nombreTienda, nuevoToken, venceEnDias } from "../kyc/expedientes/repository";
+import { tiendaParaConcesionario } from "../kyc/expedientes/folio";
 import type { DocumentoSubido, Expediente } from "../kyc/expedientes/types";
 import type { ExtraccionCualquiera } from "../kyc/ocr/schemas";
 
@@ -59,7 +60,7 @@ export const kycDiario = onSchedule(
         const r = await reevaluarExpediente(d.id, catalogo);
         const correo = await recordatorio({
           nombre: exp.contacto.nombre.split(" ")[0],
-          tienda: nombreTienda(exp),
+          tienda: tiendaParaConcesionario(exp),
           url: urlFormulario(exp.formToken),
           faltantes: [...r.faltanPreguntas, ...r.faltanDocumentos],
         });
