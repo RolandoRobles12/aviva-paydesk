@@ -140,6 +140,7 @@ export {
   adminBandejaHilos,
   adminBandejaHilo,
   adminBandejaEnviar,
+  adminBandejaEnviarArchivo,
   adminBandejaPlantilla,
   adminBandejaEstado,
   adminBandejaAdjunto,

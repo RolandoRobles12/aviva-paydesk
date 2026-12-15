@@ -28,7 +28,8 @@ export function detallesError(err: unknown): Record<string, unknown> | null {
   return d && typeof d === "object" ? (d as Record<string, unknown>) : null;
 }
 
-async function postMultipart<T>(funcion: string, form: FormData, conSesion: boolean): Promise<T> {
+/** POST multipart a una función onRequest; con `conSesion`, con el token del admin. */
+export async function postMultipart<T>(funcion: string, form: FormData, conSesion: boolean): Promise<T> {
   const headers: Record<string, string> = { ...(await encabezadoAppCheck()) };
   if (conSesion) {
     const token = await auth.currentUser?.getIdToken();

@@ -1,10 +1,13 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Modal } from "../../components/Modal";
-import { llamar, mensajeError } from "../../kyc/api";
+import { llamar, mensajeError, postMultipart } from "../../kyc/api";
 import { adminListConcesionariosCallable } from "../../lib/firebase";
 import {
+  ACEPTA_ARCHIVOS,
+  MAX_PIE,
   MAX_TEXTO,
+  revisarArchivo,
   claveDia,
   colorAvatar,
   cuandoCorto,
@@ -232,7 +235,8 @@ function FilaHilo({ hilo, activo, onAbrir }: { hilo: Hilo; activo: boolean; onAb
 
 // --- La conversación ---
 
-type MensajeLocal = MensajeBandeja & { local?: "enviando" | "error"; errorLocal?: string };
+/** Un mensaje que se está mandando; guarda el archivo para poder reintentar. */
+type MensajeLocal = MensajeBandeja & { local?: "enviando" | "error"; errorLocal?: string; archivoLocal?: File | null };
 
 function Conversacion({
   threadId,
@@ -297,7 +301,8 @@ function Conversacion({
     if (el) pegadoAbajo.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  async function enviar(texto: string) {
+  async function enviar(texto: string, archivo: File | null) {
+    const revisado = archivo ? revisarArchivo(archivo.name, archivo.type, archivo.size) : null;
     const tmp: MensajeLocal = {
       id: `local-${Date.now()}`,
       direccion: "saliente",
@@ -307,13 +312,27 @@ function Conversacion({
       error: null,
       remitente: null,
       telefono: null,
-      adjuntos: [],
+      // Mientras sube, se ve el archivo local; al terminar lo reemplaza el que guardó el servidor.
+      adjuntos:
+        archivo && revisado?.ok
+          ? [{ tipo: revisado.tipo, nombre: archivo.name, fileId: null, url: URL.createObjectURL(archivo) }]
+          : [],
       local: "enviando",
+      archivoLocal: archivo,
     };
     pegadoAbajo.current = true;
     setLocales((ls) => [...ls, tmp]);
     try {
-      const r = await llamar<{ mensaje: MensajeBandeja }>("adminBandejaEnviar", { threadId, texto });
+      let r: { mensaje: MensajeBandeja };
+      if (archivo) {
+        const form = new FormData();
+        form.append("threadId", threadId);
+        form.append("texto", texto);
+        form.append("file", archivo);
+        r = await postMultipart<{ mensaje: MensajeBandeja }>("adminBandejaEnviarArchivo", form, true);
+      } else {
+        r = await llamar<{ mensaje: MensajeBandeja }>("adminBandejaEnviar", { threadId, texto });
+      }
       setLocales((ls) => ls.map((l) => (l.id === tmp.id ? r.mensaje : l)));
       void cargar();
       return true;
@@ -416,7 +435,7 @@ function Conversacion({
                 {nuevoDia && <p className="wa-dia">{etiquetaDia(m.elMs)}</p>}
                 <Burbuja mensaje={m} threadId={threadId} autor={mostrarAutor ? autor : null} seguido={seguido} onReintentar={() => {
                   setLocales((ls) => ls.filter((l) => l.id !== m.id));
-                  void enviar(m.texto);
+                  void enviar(m.texto, m.archivoLocal ?? null);
                 }} onDescartar={() => setLocales((ls) => ls.filter((l) => l.id !== m.id))} />
               </Fragment>
             );
@@ -593,9 +612,16 @@ function AdjuntoVista({ adjunto: a, threadId, mensajeId }: { adjunto: Adjunto; t
   );
 }
 
-function Compositor({ onEnviar }: { onEnviar: (texto: string) => Promise<boolean> }) {
+function Compositor({ onEnviar }: { onEnviar: (texto: string, archivo: File | null) => Promise<boolean> }) {
   const [texto, setTexto] = useState("");
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const selector = useRef<HTMLInputElement>(null);
+  const vista = useMemo(() => (archivo && archivo.type.startsWith("image/") ? URL.createObjectURL(archivo) : null), [archivo]);
+  useEffect(() => () => {
+    if (vista) URL.revokeObjectURL(vista);
+  }, [vista]);
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -604,41 +630,112 @@ function Compositor({ onEnviar }: { onEnviar: (texto: string) => Promise<boolean
   }, [texto]);
   useEffect(() => area.current?.focus(), []);
 
+  const elegir = (f: File | null | undefined) => {
+    if (!f) return;
+    const r = revisarArchivo(f.name, f.type, f.size);
+    if (!r.ok) {
+      setErrorArchivo(r.error);
+      return;
+    }
+    setErrorArchivo(null);
+    setArchivo(f);
+    area.current?.focus();
+  };
+
   const limpio = texto.trim();
+  // Con archivo, el texto es el pie (opcional, y más corto); sin archivo, el mensaje.
+  const maximo = archivo ? MAX_PIE : MAX_TEXTO;
+  const listo = (archivo || limpio) && limpio.length <= maximo;
   const mandar = () => {
-    if (!limpio || limpio.length > MAX_TEXTO) return;
+    if (!listo) return;
     setTexto("");
-    void onEnviar(limpio);
+    setArchivo(null);
+    setErrorArchivo(null);
+    void onEnviar(limpio, archivo);
     area.current?.focus();
   };
   return (
     <form
-      className="wa-compositor"
+      className="wa-compositor-caja"
       onSubmit={(e) => {
         e.preventDefault();
         mandar();
       }}
     >
-      <textarea
-        ref={area}
-        rows={1}
-        placeholder="Escribe un mensaje"
-        value={texto}
-        maxLength={MAX_TEXTO}
-        onChange={(e) => setTexto(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            mandar();
-          }
-        }}
-        aria-label="Mensaje"
-      />
-      <button type="submit" className="wa-enviar" disabled={!limpio} aria-label="Enviar">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
-          <path d="M3.4 20.4 21 12 3.4 3.6l.1 6.5L15 12 3.5 13.9z" fill="currentColor" />
-        </svg>
-      </button>
+      {(archivo || errorArchivo) && (
+        <div className={`wa-adjuntando${errorArchivo ? " wa-adjuntando--error" : ""}`}>
+          {archivo ? (
+            <>
+              {vista ? <img src={vista} alt="" className="wa-adjuntando__img" /> : <span className="wa-adjuntando__icono">{archivo.type.startsWith("video/") ? "🎥" : "📎"}</span>}
+              <span className="wa-adjuntando__nombre">
+                {archivo.name}
+                <small>{(archivo.size / 1024 / 1024).toFixed(1)} MB · el texto que escribas va como pie</small>
+              </span>
+            </>
+          ) : (
+            <span className="wa-adjuntando__nombre">{errorArchivo}</span>
+          )}
+          <button
+            type="button"
+            className="wa-adjuntando__quitar"
+            aria-label="Quitar archivo"
+            onClick={() => {
+              setArchivo(null);
+              setErrorArchivo(null);
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      <div className="wa-compositor">
+        <button type="button" className="wa-adjuntar" aria-label="Adjuntar foto o archivo" title="Adjuntar foto o archivo" onClick={() => selector.current?.click()}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+            <path
+              d="M16.5 6.5v10.1a4.5 4.5 0 0 1-9 0V5.5a3 3 0 0 1 6 0v10.4a1.5 1.5 0 0 1-3 0V6.5H9v9.4a3 3 0 0 0 6 0V5.5a4.5 4.5 0 0 0-9 0v11.1a6 6 0 0 0 12 0V6.5z"
+              fill="currentColor"
+            />
+          </svg>
+        </button>
+        <input
+          ref={selector}
+          type="file"
+          hidden
+          accept={ACEPTA_ARCHIVOS}
+          onChange={(e) => {
+            elegir(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        <textarea
+          ref={area}
+          rows={1}
+          placeholder={archivo ? "Agrega un comentario (opcional)" : "Escribe un mensaje"}
+          value={texto}
+          maxLength={maximo}
+          onChange={(e) => setTexto(e.target.value)}
+          onPaste={(e) => {
+            // Pegar una captura de pantalla la adjunta, como en WhatsApp Web.
+            const f = Array.from(e.clipboardData.files)[0];
+            if (f) {
+              e.preventDefault();
+              elegir(f);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              mandar();
+            }
+          }}
+          aria-label="Mensaje"
+        />
+        <button type="submit" className="wa-enviar" disabled={!listo} aria-label="Enviar">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+            <path d="M3.4 20.4 21 12 3.4 3.6l.1 6.5L15 12 3.5 13.9z" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
     </form>
   );
 }
