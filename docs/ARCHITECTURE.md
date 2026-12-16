@@ -464,6 +464,15 @@ Cada archivo se lee al subirlo, en la misma llamada (como las cotizaciones). Igu
 
 **Actas reales.** Las actas que suben los concesionarios son escaneos (a veces girados o de cabeza), de 15 a 50 páginas y hasta ~22 MB; las antiguas traen los números con letra y la inscripción por libro y sección en lugar de folio mercantil electrónico. El OCR acepta PDFs del mismo tamaño que la subida (30 MB; la API recibe hasta 128 MB). Además de leer los datos, distingue un acta constitutiva de una asamblea protocolizada (`acta_asamblea`): si en el lugar del acta se sube una asamblea, el concesionario ve un aviso, la fecha de constitución se toma de la constitutiva que la asamblea cita, y el convenio deja vacío el apartado de constitución para que Legal lo capture (las facultades sí pueden constar en la asamblea). También avisa cuando faltan páginas (saltos en la numeración), y a Legal cuando el objeto social no incluye la venta de materiales para la construcción. Los socios se calculan por acciones, partes sociales o aportación, sin contar a quien firma como apoderado de un socio, y los apoderados incluyen al administrador único o a los gerentes (S. de R.L.) con facultades.
 
+**Esquema para la API** (`kyc/ocr/esquemaApi.ts`). Las salidas estructuradas compilan el esquema en una gramática, y cada campo con tipo unión (`anyOf` o `"type": [x, "null"]`) la hace crecer mucho. El acta tenía 24 y el poder 17. La API respondía 400 «The compiled grammar is too large» y el documento quedaba en lectura manual. Ahora `SCHEMAS` sigue siendo la fuente de los tipos y de las reglas, pero la API recibe una versión sin uniones:
+- un texto que admite null va como texto, con "" para null;
+- un sí/no que admite null va como "si", "no" o "sin_dato";
+- un número que admite null va como número, con -1 para null;
+- un objeto que admite null va como objeto, y es null si todos sus campos llegan vacíos;
+- los enums van como enums de verdad, que la API respeta.
+
+La respuesta se convierte de vuelta (`restaurar`) y se valida con el zod original. Si no pasa, la bitácora guarda el campo que falló. Una prueba vigila que ningún tipo de documento mande uniones. Plan B: si la API rechaza el esquema de todos modos (gramática o esquema demasiado grandes), `extraerDocumento` repite la petición sin formato estricto, con el esquema en las instrucciones, y valida igual.
+
 Cambiar `defaultCatalog.ts` no cambia el catálogo guardado en producción (`config/catalogo`): Legal lo ajusta en Configuración → Expedientes KYC o con «Restaurar de fábrica».
 
 Cada regla es `error` (rojo, se le muestra al concesionario para que corrija) o `aviso` (amarillo, para Legal); Legal puede cambiar el nivel de cada una o apagarla. El concesionario puede enviar con errores si los confirma: la revisión automática se puede equivocar, y quien decide es Legal.

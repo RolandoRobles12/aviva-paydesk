@@ -125,7 +125,9 @@ const DARK_CSS = `:root { color-scheme: light dark; }
 export function renderEmail(parts: EmailParts): { html: string; text: string } {
   const cta = parts.cta ? { ...parts.cta, url: safeUrl(parts.cta.url) } : undefined;
   const year = new Date().getFullYear();
-  const logo = `${env.payDeskBaseUrl}/aviva-logo.png`;
+  // A PNG (email clients don't show SVG) of the same lockup as the app bar: the white
+  // Aviva wordmark and "Paydesk" on the brand green. Built from web/public/aviva-logo.svg.
+  const logo = `${env.payDeskBaseUrl}/aviva-paydesk-logo.png`;
   const greeting =
     parts.greetingName === undefined
       ? ""
@@ -142,7 +144,7 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
 <div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:${C.page};opacity:0;">${esc(parts.preheader)}</div>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="bg-page" bgcolor="${C.page}" style="background:${C.page};"><tr><td align="center" style="padding:12px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="bg-card" bgcolor="${C.white}" style="max-width:600px;background:${C.white};border:1px solid ${C.border};border-radius:16px;overflow:hidden;">
-  <tr><td bgcolor="${C.white}" style="background:${C.white};padding:8px 24px;border-bottom:4px solid ${C.link};"><img src="${esc(logo)}" width="120" alt="Aviva" style="display:block;border:0;width:120px;height:auto;${type(700, 20, "1.25")}color:${C.link};"></td></tr>
+  <tr><td bgcolor="${C.link}" style="background:${C.link};padding:12px 24px;"><img src="${esc(logo)}" width="186" height="46" alt="Aviva Paydesk" style="display:block;border:0;width:186px;height:46px;${type(700, 20, "1.25")}color:${C.white};"></td></tr>
   <tr><td class="bg-card" bgcolor="${C.white}" style="background:${C.white};padding:24px;">
     <h1 class="t-main" style="margin:0 0 ${parts.contextLine ? "4px" : "16px"};${type(700, 24, "1.25")}color:${C.text};">${esc(parts.title)}</h1>
     ${parts.contextLine ? `<p class="t-sec" style="margin:0 0 16px;${type(400, 16, "1.5")}color:${C.secondary};">${esc(parts.contextLine)}</p>` : ""}
