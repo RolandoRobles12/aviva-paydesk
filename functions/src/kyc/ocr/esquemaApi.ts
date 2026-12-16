@@ -9,12 +9,14 @@ import { z } from "zod";
  * the poder 17, so the API refused them. Here, without changing SCHEMAS or the rules:
  * - a nullable text goes as text, with "" meaning null;
  * - a nullable yes/no goes as "si" / "no" / "sin_dato";
- * - nullable numbers and objects stay as they are (there are few).
+ * - a nullable number goes as a number, with -1 meaning null (no field takes negatives);
+ * - a nullable object goes as an object, null when all its fields come back empty.
+ * So no field has a union type: even 3 left the acta's grammar "too large" for the API.
  * Enums go as real enums, which the API enforces. The answer is turned back with
  * `restaurar` and validated with the original zod schema.
  */
 type Json = Record<string, unknown>;
-type Conversion = "texto" | "booleano";
+type Conversion = "texto" | "booleano" | "numero" | "objeto";
 /** Path to a converted field: property names, and "*" for every item of a list. */
 export interface Campo {
   ruta: string[];
@@ -62,6 +64,18 @@ function convertir(s: Json, ruta: string[], campos: Campo[]): Json {
       description: nota(n.base, '"sin_dato" si el documento no lo dice.'),
     };
   }
+  if (n?.tipo === "number" || n?.tipo === "integer") {
+    campos.push({ ruta, conversion: "numero" });
+    return { ...n.base, description: nota(n.base, "Si no aparece o no se puede calcular, -1.") };
+  }
+  if (n?.tipo === "object") {
+    campos.push({ ruta, conversion: "objeto" });
+    return convertir(
+      { ...n.base, description: nota(n.base, "Si no aplica, deja todos sus campos vacíos.") },
+      ruta,
+      campos,
+    );
+  }
   const out: Json = { ...s };
   delete out.$schema;
   if (s.type === "object" && s.properties) {
@@ -96,6 +110,11 @@ function aplicar(valor: unknown, ruta: string[], conversion: Conversion): unknow
   if (valor === null || valor === undefined) return valor;
   if (!ruta.length) {
     if (conversion === "texto") return typeof valor === "string" && !valor.trim() ? null : valor;
+    if (conversion === "numero") return typeof valor === "number" && valor < 0 ? null : valor;
+    if (conversion === "objeto")
+      return typeof valor === "object" && !Array.isArray(valor) && Object.values(valor as Json).every((v) => v === null)
+        ? null
+        : valor;
     if (valor === "si") return true;
     if (valor === "no") return false;
     if (valor === "sin_dato") return null;
@@ -110,5 +129,6 @@ function aplicar(valor: unknown, ruta: string[], conversion: Conversion): unknow
 
 /** The API's answer back in the shape of the original schema ("" → null, "si" → true…). */
 export function restaurar(valor: unknown, campos: Campo[]): unknown {
-  return campos.reduce((v, c) => aplicar(v, c.ruta, c.conversion), valor);
+  // Innermost first: an object is null only once its own fields are back to null.
+  return [...campos].reverse().reduce((v, c) => aplicar(v, c.ruta, c.conversion), valor);
 }

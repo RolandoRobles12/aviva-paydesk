@@ -106,17 +106,30 @@ export async function extraerDocumento(
     .join("\n");
 
   const api = esquemaApi(def.ocr);
-  const response = await claude().beta.messages.create(
-    {
-      model: ID_MODELO[modelo],
-      max_tokens: 16000,
-      ...respaldo(modelo),
-      output_config: { effort, format: { type: "json_schema", schema: api.schema } },
-      system: SISTEMA,
-      messages: [{ role: "user", content: [bloque, { type: "text", text: esperado }] }],
-    },
-    { timeout: TIEMPO_LIMITE_MS },
-  );
+  const pedir = (estricto: boolean) =>
+    claude().beta.messages.create(
+      {
+        model: ID_MODELO[modelo],
+        max_tokens: 16000,
+        ...respaldo(modelo),
+        output_config: estricto
+          ? { effort, format: { type: "json_schema", schema: api.schema } }
+          : { effort },
+        system: estricto ? SISTEMA : `${SISTEMA}\n\n${instruccionJson(api.schema)}`,
+        messages: [{ role: "user", content: [bloque, { type: "text", text: esperado }] }],
+      },
+      { timeout: TIEMPO_LIMITE_MS },
+    );
+  let response: Awaited<ReturnType<typeof pedir>>;
+  try {
+    response = await pedir(true);
+  } catch (err) {
+    // The API refused the schema itself ("compiled grammar is too large", "schema is
+    // too complex"): ask for the same JSON in the prompt and validate it ourselves.
+    if (!esquemaRechazado(err)) throw err;
+    console.warn(`[ocr] la API rechazó el esquema de ${def.ocr}; se pide el JSON sin formato estricto`, err);
+    response = await pedir(false);
+  }
 
   if (response.stop_reason === "refusal")
     throw new LecturaNoDisponibleError("El modelo no pudo analizar el documento.");
@@ -128,7 +141,7 @@ export async function extraerDocumento(
     throw new LecturaNoDisponibleError(`La lectura no devolvió datos (stop_reason: ${response.stop_reason}).`);
   let json: unknown;
   try {
-    json = JSON.parse(texto);
+    json = JSON.parse(sinCercas(texto));
   } catch {
     throw new Error(`La lectura no devolvió JSON válido (${texto.length} caracteres).`);
   }
@@ -141,4 +154,23 @@ export async function extraerDocumento(
     throw new Error(`La lectura no tiene la forma esperada (${detalle}).`);
   }
   return { extraido: parsed.data as ExtraccionCualquiera, modelo: response.model };
+}
+
+/** A 400 about the output schema, not about the document. */
+export function esquemaRechazado(err: unknown): boolean {
+  return (
+    err instanceof Anthropic.BadRequestError &&
+    /grammar|schema/i.test(err.message) &&
+    !/pdf|image|document|too long/i.test(err.message)
+  );
+}
+
+function instruccionJson(schema: unknown): string {
+  return `Responde únicamente con un objeto JSON válido, sin texto antes ni después y sin bloque de código, que cumpla este JSON Schema (todos los campos son obligatorios; usa los valores indicados en cada descripción cuando un dato no aparezca):\n${JSON.stringify(schema)}`;
+}
+
+/** The JSON without a ```json fence, in case the model adds one when not in strict mode. */
+export function sinCercas(texto: string): string {
+  const m = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(texto.trim());
+  return m ? m[1] : texto;
 }

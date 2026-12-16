@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { SCHEMAS } from "../../src/kyc/ocr/schemas";
+import Anthropic from "@anthropic-ai/sdk";
 import { contarUniones, esquemaParaApi, restaurar } from "../../src/kyc/ocr/esquemaApi";
+import { esquemaRechazado, sinCercas } from "../../src/kyc/ocr/extract";
 
 const CLAVES = new Set(["type", "properties", "required", "additionalProperties", "items", "anyOf", "enum", "description"]);
 function clavesNoSoportadas(s: unknown, ruta = ""): string[] {
@@ -15,12 +17,12 @@ function clavesNoSoportadas(s: unknown, ruta = ""): string[] {
 }
 
 describe("esquema que recibe la API", () => {
-  it("cada tipo de documento queda muy por debajo del límite de 16 uniones", () => {
+  it("ningún tipo de documento manda uniones (con 24 la gramática del acta era demasiado grande)", () => {
     // Before: the acta had 24 union fields and the poder 17, and the API refused them.
     expect(contarUniones(z.toJSONSchema(SCHEMAS.acta_constitutiva))).toBeGreaterThan(16);
     for (const [tipo, schema] of Object.entries(SCHEMAS)) {
       const { schema: api } = esquemaParaApi(schema);
-      expect(contarUniones(api), tipo).toBeLessThanOrEqual(6);
+      expect(contarUniones(api), tipo).toBe(0);
       expect(clavesNoSoportadas(api), tipo).toEqual([]);
     }
   });
@@ -49,9 +51,9 @@ describe("esquema que recibe la API", () => {
       numeroNotaria: "28",
       lugarNotaria: "",
       paginasFaltantes: ["8"],
-      constitucion: null,
+      constitucion: { numeroEscritura: "", fechaEscritura: "" },
       inscripcionRegistro: { folioMercantil: "5283-28", fechaInscripcion: "", lugar: "Texcoco", datosAdicionales: "" },
-      socios: [{ nombre: "A", porcentaje: 50 }, { nombre: "B", porcentaje: null }],
+      socios: [{ nombre: "A", porcentaje: 50 }, { nombre: "B", porcentaje: -1 }],
       administracion: "gerentes",
       administradores: [{ nombre: "A", cargo: "" }],
       apoderados: [
@@ -72,5 +74,23 @@ describe("esquema que recibe la API", () => {
     expect(r.apoderados[0].facultades).toEqual({ pleitosCobranzas: true, actosAdministracion: true, actosDominio: false, titulosCredito: null, otorgarPoderes: true });
     expect(r.objetoIncluyeMateriales).toBe(true);
     expect(r.paginasFaltantes).toEqual(["8"]);
+    expect(r.constitucion).toBeNull(); // every field came back empty
+    expect(r.socios[1].porcentaje).toBeNull();
+    expect(r.socios[0].porcentaje).toBe(50);
+    const asamblea = SCHEMAS.acta_constitutiva.parse(
+      restaurar({ ...respuesta, constitucion: { numeroEscritura: "1200", fechaEscritura: "" } }, campos),
+    );
+    expect(asamblea.constitucion).toEqual({ numeroEscritura: "1200", fechaEscritura: null });
+  });
+
+  it("si la API rechaza el esquema, se reintenta sin formato estricto", () => {
+    const e400 = (message: string) =>
+      new Anthropic.BadRequestError(400, { type: "error", error: { type: "invalid_request_error", message } }, message, new Headers());
+    expect(esquemaRechazado(e400("The compiled grammar is too large, which would cause performance issues."))).toBe(true);
+    expect(esquemaRechazado(e400("Schema is too complex for compilation."))).toBe(true);
+    expect(esquemaRechazado(e400("The PDF specified was not valid."))).toBe(false);
+    expect(esquemaRechazado(new Error("grammar"))).toBe(false);
+    expect(sinCercas('```json\n{"a":1}\n```')).toBe('{"a":1}');
+    expect(sinCercas('{"a":1}')).toBe('{"a":1}');
   });
 });
