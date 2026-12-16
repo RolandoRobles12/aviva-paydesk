@@ -95,15 +95,22 @@ export interface ResultadoWhatsapp {
 const primerNombre = (exp: Pick<Expediente, "contacto">) => exp.contacto.nombre.trim().split(/\s+/)[0] ?? "";
 
 /**
+ * La propiedad nativa de HubSpot con el número al que se manda WhatsApp: sin ella,
+ * el workflow no tiene a quién mandarle la plantilla (no usa «Número de teléfono»).
+ */
+const WHATSAPP_HUBSPOT = "hs_whatsapp_phone_number";
+
+/**
  * La plantilla de invitación: busca el contacto por correo (o lo crea con nombre,
- * correo y teléfono) y escribe la liga y la fecha que disparan el workflow. A un
- * contacto que ya existe no se le cambian el nombre ni el teléfono que tenga.
+ * correo y teléfono) y escribe el número de WhatsApp, la liga y la fecha que
+ * disparan el workflow. A un contacto que ya existe no se le cambian el nombre ni
+ * los números que ya tenga: si su WhatsApp es otro, se avisa.
  */
 async function pedirPlantillaInvitacion(p: { nombre: string; email: string; telefono: string; enlace: string; token: string }) {
   const contactos = getHubspotClient().crm.contacts;
   const encontrados = await contactos.searchApi.doSearch({
     filterGroups: [{ filters: [{ propertyName: "email", operator: FilterOperatorEnum.Eq, value: p.email }] }],
-    properties: ["email", "phone", "mobilephone"],
+    properties: ["email", "phone", "mobilephone", WHATSAPP_HUBSPOT],
     sorts: [],
     after: "",
     limit: 1,
@@ -117,16 +124,23 @@ async function pedirPlantillaInvitacion(p: { nombre: string; email: string; tele
   if (!existente) {
     const { nombre, apellidos } = partirNombre(p.nombre);
     const creado = await contactos.basicApi.create({
-      properties: { email: p.email, firstname: nombre, lastname: apellidos, phone: p.telefono, ...disparo },
+      properties: { email: p.email, firstname: nombre, lastname: apellidos, phone: p.telefono, [WHATSAPP_HUBSPOT]: p.telefono },
       associations: [],
     });
+    // El disparo va después, con el número de WhatsApp ya guardado: el workflow puede correr en cuanto cambia.
+    await contactos.basicApi.update(String(creado.id), { properties: disparo });
     return { contactoId: String(creado.id), telefonoDistinto: null as string | null };
   }
-  const actual = existente.properties.phone || existente.properties.mobilephone || "";
+  const props = existente.properties;
+  const whatsapp = props[WHATSAPP_HUBSPOT] || "";
   const ultimos10 = (t: string) => t.replace(/\D/g, "").slice(-10);
-  const telefonoDistinto = actual && ultimos10(actual) !== ultimos10(p.telefono) ? actual : null;
+  const telefonoDistinto = whatsapp && ultimos10(whatsapp) !== ultimos10(p.telefono) ? whatsapp : null;
   await contactos.basicApi.update(String(existente.id), {
-    properties: { ...(actual ? {} : { phone: p.telefono }), ...disparo },
+    properties: {
+      ...(props.phone || props.mobilephone ? {} : { phone: p.telefono }),
+      ...(whatsapp ? {} : { [WHATSAPP_HUBSPOT]: p.telefono }),
+      ...disparo,
+    },
   });
   return { contactoId: String(existente.id), telefonoDistinto };
 }
@@ -162,7 +176,7 @@ export async function avisarPorWhatsapp(
       if (exp.hubspotContactoId !== r.contactoId)
         await expedientes().doc(expedienteId).update({ hubspotContactoId: r.contactoId });
       const nota = r.telefonoDistinto
-        ? `El contacto ya existía en HubSpot con el teléfono ${r.telefonoDistinto}: el WhatsApp va a ese número. Si es otro, corrígelo en HubSpot y reenvía la invitación.`
+        ? `El contacto ya existía en HubSpot con el WhatsApp ${r.telefonoDistinto}: la plantilla va a ese número. Si es otro, corrígelo en «WhatsApp Phone Number» del contacto en HubSpot y reenvía la invitación.`
         : null;
       await registrar(nota ? "aviso" : "info", `Se pidió a HubSpot la plantilla de invitación por WhatsApp (contacto ${r.contactoId})${nota ? `. ${nota}` : ""}`);
       return { enviado: true, enEspera: false, aviso: nota };
