@@ -78,7 +78,7 @@ describe("autollenado con documentos", () => {
     expect(r.respuestas).toEqual({ rfc: "CCE810101GX4", razon_social: "CEMENTOS SA DE CV" });
   });
 
-  it("la Constancia llena domicilio y giro, sin el porcentaje", () => {
+  it("la Constancia llena domicilio y giro", () => {
     const r = aplicar("constancia_fiscal", {
       domicilio: "AV. REFORMA 10, COL. CENTRO",
       codigoPostal: "06000",
@@ -91,8 +91,31 @@ describe("autollenado con documentos", () => {
       codigo_postal: "06000",
       municipio: "CUAUHTEMOC",
       estado: "CIUDAD DE MEXICO",
-      giro: "Comercio al por menor de materiales para la construcción",
+      giro: "Comercio al por menor de materiales para la construcción (100 %)",
     });
+  });
+
+  it("el giro lleva todas las actividades del SAT, de la de más porcentaje a la de menos", () => {
+    const r = aplicar("constancia_fiscal", {
+      actividadesEconomicas: [
+        { actividad: "Comercio al por mayor de cemento, tabique y grava", porcentaje: 40 },
+        { actividad: " Comercio al por menor en ferreterías y tlapalerías. ", porcentaje: 60 },
+        { actividad: "", porcentaje: 0 },
+      ],
+    });
+    expect(r.respuestas.giro).toBe(
+      "Comercio al por menor en ferreterías y tlapalerías (60 %); Comercio al por mayor de cemento, tabique y grava (40 %)",
+    );
+  });
+
+  it("la nacionalidad sale de la INE, el pasaporte o el acta; si no es clara, no se llena", () => {
+    expect(aplicar("ine_titular", { tipoDetectado: "ine" }).respuestas.nacionalidad).toBe("Mexicana");
+    expect(aplicar("ine_titular", { tipoDetectado: "pasaporte", nacionalidad: "MEXICANA" }).respuestas.nacionalidad).toBe("Mexicana");
+    expect(aplicar("ine_titular", { tipoDetectado: "pasaporte", nacionalidad: "ESTADOUNIDENSE" }).respuestas.nacionalidad).toBe("Extranjera");
+    expect(aplicar("ine_titular", { tipoDetectado: "pasaporte", nacionalidad: null }).respuestas.nacionalidad).toBeUndefined();
+    expect(aplicar("acta_constitutiva", { nacionalidad: "mexicana" }, {}, {}, "PM").respuestas.nacionalidad).toBe("Mexicana");
+    // La INE de un representante no dice nada de la empresa.
+    expect(aplicar("ine_titular", { tipoDetectado: "ine" }, {}, {}, "PM").respuestas.nacionalidad).toBeUndefined();
   });
 
   it("los socios de la estructura accionaria llenan los propietarios", () => {

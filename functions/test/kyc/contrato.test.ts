@@ -44,6 +44,7 @@ const acta = {
   observaciones: "",
   razonSocial: "CORRUGADOS DEL CENTRO, S.A. DE C.V.",
   tipoSociedad: "S.A. de C.V.",
+  nacionalidad: "mexicana",
   numeroEscritura: "1",
   fechaEscritura: "1981-01-01",
   notario: "Lic. Ignacio Arizpe Dávila",

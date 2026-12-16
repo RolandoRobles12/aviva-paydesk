@@ -194,6 +194,15 @@ export function ExpedientePage() {
     ...secciones.map((_, indice) => ({ tipo: "seccion" as const, indice })),
     { tipo: "final" },
   ];
+  // Lo que se llenó solo y sigue tal cual: se repasa antes de enviar.
+  const leidos: DatoLeido[] = tipo
+    ? preguntasAplicables(cat, tipo, respuestas).flatMap((q) => {
+        const a = vista.autollenado?.[q.id];
+        if (!a || a.documento === CONTACTO || !mismoValor(respuestas[q.id], a.valor)) return [];
+        const paso = pasos.findIndex((x) => x.tipo === "seccion" && secciones[x.indice].preguntas.some((p) => p.id === q.id));
+        return [{ id: q.id, etiqueta: q.etiqueta, valor: a.valor, fuente: nombreDoc(a.documento), paso }];
+      })
+    : [];
   const total = pasos.length;
   const actual = tipo ? pasos[Math.min(paso, total - 1)] : pasos[0];
   const enInicio = actual.tipo === "inicio";
@@ -319,6 +328,7 @@ export function ExpedientePage() {
           onCambio={(v) => aplicar(v)}
           guardar={guardar}
           irA={setPaso}
+          leidos={leidos}
           secciones={pasos.flatMap((x, i) =>
             x.tipo === "seccion" ? [{ titulo: secciones[x.indice].titulo, paso: i }] : x.tipo === "documentos" ? [{ titulo: "Tus documentos", paso: i }] : [],
           )}
@@ -358,6 +368,28 @@ function Pantalla({ vista, children }: { vista?: VistaFormulario; children: Reac
   );
 }
 
+interface DatoLeido {
+  id: string;
+  etiqueta: string;
+  valor: unknown;
+  fuente: string;
+  paso: number;
+}
+
+/** Un dato como se lee en una lista: los socios por nombre, sí/no en palabras. */
+function mostrarValor(v: unknown): string {
+  if (typeof v === "boolean") return v ? "Sí" : "No";
+  if (Array.isArray(v))
+    return v
+      .map((x) => {
+        if (!x || typeof x !== "object") return String(x);
+        const o = x as { nombre?: unknown; porcentaje?: unknown };
+        return typeof o.porcentaje === "number" ? `${String(o.nombre ?? "")} (${o.porcentaje} %)` : String(o.nombre ?? "");
+      })
+      .join(", ");
+  return String(v ?? "");
+}
+
 function Enviar({
   vista,
   token,
@@ -365,6 +397,7 @@ function Enviar({
   onCambio,
   guardar,
   irA,
+  leidos,
   secciones,
 }: {
   vista: VistaFormulario;
@@ -373,6 +406,7 @@ function Enviar({
   onCambio: (v: VistaFormulario) => void;
   guardar: (x?: { declaraciones?: { veracidad: boolean; privacidad: boolean } }) => Promise<boolean>;
   irA: (paso: number) => void;
+  leidos: DatoLeido[];
   secciones: { titulo: string; paso: number }[];
 }) {
   const cat = vista.catalogo;
@@ -439,6 +473,28 @@ function Enviar({
         </Aviso>
       )}
       <ListaChecks checks={vista.checks} />
+      {leidos.length > 0 && (
+        <div className="kyc-leidos">
+          <h3>Datos que tomamos de tus documentos</h3>
+          <p className="kyc-texto-suave">Revisa que estén bien. Al enviar confirmas que son correctos; si algo se leyó mal, corrígelo.</p>
+          <dl>
+            {leidos.map((d) => (
+              <div key={d.id} className="kyc-leidos__fila">
+                <dt>{d.etiqueta}</dt>
+                <dd>
+                  <span className="kyc-leidos__valor">{mostrarValor(d.valor)}</span>
+                  <span className="kyc-leidos__fuente">De {d.fuente}</span>
+                </dd>
+                {d.paso >= 0 && (
+                  <button type="button" className="kyc-btn kyc-btn--texto" onClick={() => irA(d.paso)}>
+                    Corregir
+                  </button>
+                )}
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
       <div className="kyc-persona">
         <label className="kyc-check">
           <input type="checkbox" checked={veracidad} onChange={(e) => setVeracidad(e.target.checked)} />

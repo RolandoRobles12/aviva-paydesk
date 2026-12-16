@@ -532,3 +532,48 @@
   border-radius: 1rem;
   padding: 1.25rem;
 }
+
+/* Revisa y envía: lo que se llenó con los documentos, para confirmarlo. */
+.kyc-leidos h3 {
+  margin: 0 0 0.25rem;
+}
+.kyc-leidos dl {
+  margin: 0.6rem 0 0;
+  border: 1px solid color-mix(in srgb, var(--negro-off) 12%, transparent);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.kyc-leidos__fila {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1rem 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0.8rem;
+}
+.kyc-leidos__fila + .kyc-leidos__fila {
+  border-top: 1px solid color-mix(in srgb, var(--negro-off) 8%, transparent);
+}
+.kyc-leidos dt {
+  font-size: 0.8rem;
+  color: color-mix(in srgb, var(--negro-off) 65%, transparent);
+  grid-column: 1;
+}
+.kyc-leidos dd {
+  margin: 0;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.kyc-leidos__valor {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.kyc-leidos__fuente {
+  font-size: 0.78rem;
+  color: color-mix(in srgb, var(--negro-off) 55%, transparent);
+}
+.kyc-leidos__fila .kyc-btn {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}

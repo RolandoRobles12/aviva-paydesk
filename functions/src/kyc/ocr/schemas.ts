@@ -81,6 +81,7 @@ export const SCHEMAS = {
       .enum(["frente", "reverso", "ambos", "no_aplica"])
       .describe("Qué lados de la INE se ven; no_aplica para pasaporte"),
     numeroDocumento: nullableStr("Clave de elector o número de pasaporte"),
+    nacionalidad: nullableStr("Nacionalidad que dice el documento (en el pasaporte); null si no la dice"),
   }),
   constancia_fiscal: z.object({
     ...base,
@@ -94,8 +95,13 @@ export const SCHEMAS = {
     municipio: nullableStr("Municipio o demarcación territorial (alcaldía) del domicilio fiscal"),
     entidadFederativa: nullableStr("Entidad federativa (estado) del domicilio fiscal"),
     actividadesEconomicas: z
-      .array(z.string())
-      .describe("Actividades económicas listadas, de la de mayor porcentaje a la de menor, sin el porcentaje"),
+      .array(
+        z.object({
+          actividad: z.string().describe("La actividad con las palabras exactas del SAT"),
+          porcentaje: z.number().nullable().describe("Su porcentaje (0–100), si aparece"),
+        }),
+      )
+      .describe("Todas las actividades económicas de la tabla, de la de mayor porcentaje a la de menor"),
     fechaEmision: fecha('Fecha de emisión de la constancia ("Lugar y fecha de emisión")'),
     estatusPadron: nullableStr("Estatus en el padrón (ACTIVO, etc.)"),
     idCif: nullableStr("idCIF"),
@@ -132,6 +138,7 @@ export const SCHEMAS = {
     ...base,
     razonSocial: nullableStr("Denominación o razón social, con el tipo de sociedad"),
     tipoSociedad: nullableStr("S.A. de C.V., S. de R.L. de C.V., etc."),
+    nacionalidad: nullableStr('Nacionalidad de la sociedad si el acta la declara ("mexicana"); null si no lo dice'),
     ...Escritura,
     inscripcionRegistro: Inscripcion,
     socios: z

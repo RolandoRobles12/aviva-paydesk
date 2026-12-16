@@ -99,12 +99,52 @@ describe("document rules", () => {
         vigenciaHasta: "2025",
         lados: "frente",
         numeroDocumento: null,
+        nacionalidad: null,
       } as ExtraccionCualquiera,
       { tipoPersona: "PM", respuestas: r, personaNombre: "Mónica Heath Garza", hoy },
     );
     expect(nivel(c, "vigencia")).toBe("error");
     expect(nivel(c, "ine_reverso")).toBe("error");
     expect(nivel(c, "nombre_coincide")).toBe("aviso");
+  });
+
+  it("constancia: avisa a Legal si ninguna actividad es de materiales para la construcción", () => {
+    const constancia = (actividadesEconomicas: unknown) =>
+      evaluarDocumento(
+        def("constancia_fiscal"),
+        {
+          ...base,
+          tipoDetectado: "constancia_situacion_fiscal",
+          rfc: "CCE810101GX4",
+          nombreORazonSocial: "Corrugados del Centro, S.A. de C.V.",
+          regimenCapital: null,
+          regimenesFiscales: [],
+          curp: null,
+          codigoPostal: "26088",
+          domicilio: null,
+          municipio: null,
+          entidadFederativa: null,
+          actividadesEconomicas,
+          fechaEmision: "2026-11-01",
+          estatusPadron: "ACTIVO",
+          idCif: null,
+        } as unknown as ExtraccionCualquiera,
+        { tipoPersona: "PM", respuestas: r, hoy },
+      );
+    const giro = (c: ReturnType<typeof constancia>) => c.find((x) => x.id === "giro");
+    expect(
+      giro(
+        constancia([
+          { actividad: "Otros servicios de publicidad", porcentaje: 70 },
+          { actividad: "Comercio al por menor en ferreterías y tlapalerías", porcentaje: 30 },
+        ]),
+      ),
+    ).toBeUndefined();
+    expect(giro(constancia(["Comercio al por mayor de cemento, tabique y grava 100%"]))).toBeUndefined();
+    const fuera = giro(constancia([{ actividad: "Fabricación de muebles de madera", porcentaje: 100 }]));
+    expect(fuera).toMatchObject({ nivel: "aviso" });
+    expect(fuera?.paraConcesionario).toBeFalsy();
+    expect(giro(constancia([]))).toMatchObject({ nivel: "aviso" });
   });
 
   it("illegible document asks for a new one", () => {

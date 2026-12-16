@@ -1,4 +1,5 @@
 import { bancoDeClabe } from "../reglas/banks";
+import { actividadesDe, textoGiro } from "../reglas/giro";
 import { isValidClabe, isValidCurp, isValidRfc } from "../reglas/idChecks";
 import { compactUpper, soloDigitos } from "../lib/text";
 import { estaVacio, type Respuestas } from "./requirements";
@@ -74,11 +75,22 @@ const banco: Lector = (x) => {
   const c = clabe(x, "PF");
   return (typeof c === "string" ? bancoDeClabe(c).nombre : null) ?? str(x.banco);
 };
-/** La primera actividad económica, sin el porcentaje que la Constancia pone junto. */
-const giro: Lector = (x) => {
-  const a = Array.isArray(x.actividadesEconomicas) ? x.actividadesEconomicas : [];
-  const v = str(a[0]);
-  return v ? v.replace(/\s*\(?\d{1,3}(\.\d+)?\s*%\)?\s*$/, "").slice(0, 200) : null;
+/** Todas las actividades económicas de la Constancia, con su porcentaje, en palabras del SAT. */
+const giro: Lector = (x) => textoGiro(actividadesDe(x));
+/**
+ * La INE solo se expide a mexicanos; el pasaporte y el acta dicen la
+ * nacionalidad. Si no hay nada claro, no se llena.
+ */
+const nacionalidad: Lector = (x) => {
+  const n = str(x.nacionalidad)?.toLowerCase();
+  if (!n) return null;
+  if (/^(mexican[ao]s?|mex|méxico|mexico)$/.test(n)) return "Mexicana";
+  return /mexic/.test(n) ? null : "Extranjera";
+};
+/** La identificación del titular solo habla de una persona física, nunca de una empresa. */
+const nacionalidadTitular: Lector = (x, tipo) => {
+  if (tipo === "PM") return null;
+  return x.tipoDetectado === "ine" ? "Mexicana" : nacionalidad(x, tipo);
 };
 const socios =
   (k: string): Lector =>
@@ -127,6 +139,10 @@ export const FUENTES: Record<string, { documento: string; prioridad: number; lee
   ],
   fecha_constitucion: [{ documento: "acta_constitutiva", prioridad: 3, leer: fecha("fechaEscritura") }],
   giro: [{ documento: "constancia_fiscal", prioridad: 3, leer: giro }],
+  nacionalidad: [
+    { documento: "ine_titular", prioridad: 3, leer: nacionalidadTitular },
+    { documento: "acta_constitutiva", prioridad: 3, leer: (x, tipo) => (tipo === "PM" ? nacionalidad(x, tipo) : null) },
+  ],
   domicilio_fiscal: [
     { documento: "constancia_fiscal", prioridad: 3, leer: campo("domicilio") },
     { documento: "comprobante_domicilio", prioridad: 1, leer: campo("domicilio") },

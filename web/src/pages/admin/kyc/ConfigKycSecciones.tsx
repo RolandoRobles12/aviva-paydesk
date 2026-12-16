@@ -51,6 +51,7 @@ const REGLAS: { grupo: string; items: { id: string; etiqueta: string; nivel: Niv
       { id: "constancia_fiscal.antiguedad", etiqueta: "Constancia de menos de 3 meses", nivel: "error" },
       { id: "constancia_fiscal.rfc_coincide", etiqueta: "RFC de la constancia coincide", nivel: "error" },
       { id: "constancia_fiscal.estatus_padron", etiqueta: "Estatus ACTIVO en el padrón", nivel: "error" },
+      { id: "constancia_fiscal.giro", etiqueta: "Giro registrado en el SAT de materiales para la construcción", nivel: "aviso" },
     ],
   },
   {

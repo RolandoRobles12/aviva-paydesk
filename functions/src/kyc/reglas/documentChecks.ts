@@ -10,6 +10,7 @@ import {
 } from "../ocr/schemas";
 import { antiguedad, finDeVigencia } from "./dates";
 import { bancoCoincide } from "./banks";
+import { actividadesDe, esDeConstruccion } from "./giro";
 import { comparables, nombresCoinciden } from "./names";
 import { aviso, error, info, ok, type Check } from "./types";
 
@@ -167,6 +168,16 @@ export function evaluarDocumento(
       if (titular) revisarNombre(x.nombreORazonSocial, titular, "la constancia", "aviso");
       if (x.estatusPadron && !/activo/i.test(x.estatusPadron))
         checks.push(error("estatus_padron", `El estatus en el padrón del SAT es "${x.estatusPadron}".`));
+      const actividades = actividadesDe(x as unknown as Record<string, unknown>);
+      if (!actividades.length)
+        checks.push(aviso("giro", "No se pudieron leer las actividades económicas de la constancia; revisa el giro."));
+      else if (!actividades.some((a) => esDeConstruccion(a.actividad)))
+        checks.push(
+          aviso(
+            "giro",
+            `Ninguna actividad registrada en el SAT es de venta de materiales para la construcción: ${actividades.map((a) => a.actividad).join("; ")}.`,
+          ),
+        );
       if (r.codigo_postal && x.codigoPostal && soloDigitos(x.codigoPostal) !== soloDigitos(r.codigo_postal)) {
         checks.push(
           aviso(
