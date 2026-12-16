@@ -26,12 +26,14 @@ function idUnico(base: string, existentes: string[]) {
   return id;
 }
 
+const NOMBRE_TIPO: Record<keyof PorTipo, string> = { PF: "Persona física", PFAE: "Con actividad empresarial", PM: "Persona moral" };
+
 function AplicaEditor({ aplica, onChange }: { aplica: PorTipo; onChange: (a: PorTipo) => void }) {
   return (
-    <span className="adm-fila__principal">
+    <div className="adm-kyc-aplica">
       {TIPOS.map((t) => (
-        <label key={t} className="adm-field__ayuda">
-          {t}{" "}
+        <label key={t} title={NOMBRE_TIPO[t]}>
+          {t} · {NOMBRE_TIPO[t]}
           <select value={aplica[t]} onChange={(e) => onChange({ ...aplica, [t]: e.target.value as Aplicabilidad })}>
             {(Object.keys(APLICA) as Aplicabilidad[]).map((a) => (
               <option key={a} value={a}>
@@ -41,7 +43,7 @@ function AplicaEditor({ aplica, onChange }: { aplica: PorTipo; onChange: (a: Por
           </select>
         </label>
       ))}
-    </span>
+    </div>
   );
 }
 
@@ -114,13 +116,15 @@ export function FormularioKyc({ config, onGuardado }: { config: ConfigKyc; onGua
               key={s.id}
               titulo={
                 <input
+                  type="text"
+                  className="adm-input-titulo"
                   aria-label="Título de la sección"
                   value={s.titulo}
                   onChange={(e) => setCat((c) => ({ ...c, secciones: c.secciones.map((x) => (x.id === s.id ? { ...x, titulo: e.target.value } : x)) }))}
                 />
               }
               acciones={
-                <span className="adm-page-head__acciones">
+                <span className="adm-fila__acciones">
                   <button type="button" className="adm-btn adm-btn--secundario adm-btn--chico" onClick={() => setNuevo({ tipo: "pregunta", seccion: s.id })}>
                     + Pregunta
                   </button>
@@ -130,18 +134,31 @@ export function FormularioKyc({ config, onGuardado }: { config: ConfigKyc; onGua
                 </span>
               }
             >
-              {items.map(({ kind, it }) => {
+              {items.map(({ kind, it }, i) => {
                 const activo = kind === "p" ? (it as Pregunta).activa : (it as DocumentoDef).activo;
                 const etiqueta = kind === "p" ? (it as Pregunta).etiqueta : (it as DocumentoDef).nombre;
                 const ayuda = kind === "p" ? (it as Pregunta).ayuda : (it as DocumentoDef).descripcion;
+                // Las preguntas y los documentos se ordenan cada uno en su lista.
+                const primero = i === 0 || items[i - 1].kind !== kind;
+                const ultimo = i === items.length - 1 || items[i + 1].kind !== kind;
+                const mov = (dir: -1 | 1) =>
+                  setCat((c) => (kind === "p" ? { ...c, preguntas: mover(c.preguntas, it.id, dir) } : { ...c, documentos: mover(c.documentos, it.id, dir) }));
+                const idAyuda = `ayuda-${kind}-${it.id}`;
                 return (
-                  <div key={`${kind}-${it.id}`} className="adm-fila" style={activo ? undefined : { opacity: 0.6 }}>
-                    <div className="adm-fila__principal">
+                  <div key={`${kind}-${it.id}`} className={`adm-fila adm-kyc-item${activo ? "" : " adm-kyc-item--oculto"}`}>
+                    <div className="adm-kyc-item__tipo">
                       <Badge tono={kind === "p" ? "neutro" : "ok"}>{kind === "p" ? "Pregunta" : "Documento"}</Badge>
-                      {it.sistema && <Badge tono="neutro">Del sistema</Badge>}
+                      {it.sistema && (
+                        <Badge tono="neutro" title="Lo usan las reglas o el convenio: se puede cambiar u ocultar, pero no borrar.">
+                          Del sistema
+                        </Badge>
+                      )}
+                      {!activo && <Badge tono="warn">Oculto</Badge>}
+                    </div>
+                    <div className="adm-fila__principal">
                       <input
                         type="text"
-                        aria-label="Texto"
+                        aria-label={kind === "p" ? "Pregunta" : "Nombre del documento"}
                         value={etiqueta}
                         onChange={(e) => (kind === "p" ? setPregunta(it.id, { etiqueta: e.target.value }) : setDoc(it.id, { nombre: e.target.value }))}
                       />
@@ -149,22 +166,26 @@ export function FormularioKyc({ config, onGuardado }: { config: ConfigKyc; onGua
                         <button
                           type="button"
                           className="adm-btn adm-btn--texto adm-btn--chico"
-                          aria-label="Subir"
-                          onClick={() => setCat((c) => (kind === "p" ? { ...c, preguntas: mover(c.preguntas, it.id, -1) } : { ...c, documentos: mover(c.documentos, it.id, -1) }))}
+                          disabled={primero}
+                          aria-label={`Subir ${etiqueta}`}
+                          title="Subir"
+                          onClick={() => mov(-1)}
                         >
                           ↑
                         </button>
                         <button
                           type="button"
                           className="adm-btn adm-btn--texto adm-btn--chico"
-                          aria-label="Bajar"
-                          onClick={() => setCat((c) => (kind === "p" ? { ...c, preguntas: mover(c.preguntas, it.id, 1) } : { ...c, documentos: mover(c.documentos, it.id, 1) }))}
+                          disabled={ultimo}
+                          aria-label={`Bajar ${etiqueta}`}
+                          title="Bajar"
+                          onClick={() => mov(1)}
                         >
                           ↓
                         </button>
                         <button
                           type="button"
-                          className="adm-btn adm-btn--texto adm-btn--chico"
+                          className="adm-btn adm-btn--secundario adm-btn--chico"
                           onClick={() => (kind === "p" ? setPregunta(it.id, { activa: !activo }) : setDoc(it.id, { activo: !activo }))}
                         >
                           {activo ? "Ocultar" : "Mostrar"}
@@ -172,7 +193,7 @@ export function FormularioKyc({ config, onGuardado }: { config: ConfigKyc; onGua
                         {!it.sistema && (
                           <button
                             type="button"
-                            className="adm-btn adm-btn--texto adm-btn--chico"
+                            className="adm-btn adm-btn--peligro adm-btn--chico"
                             onClick={() =>
                               setCat((c) =>
                                 kind === "p" ? { ...c, preguntas: c.preguntas.filter((x) => x.id !== it.id) } : { ...c, documentos: c.documentos.filter((x) => x.id !== it.id) },
@@ -186,13 +207,17 @@ export function FormularioKyc({ config, onGuardado }: { config: ConfigKyc; onGua
                     </div>
                     <div className="adm-fila__extra">
                       <AplicaEditor aplica={it.aplica} onChange={(a) => (kind === "p" ? setPregunta(it.id, { aplica: a }) : setDoc(it.id, { aplica: a }))} />
-                      <input
-                        type="text"
-                        aria-label="Ayuda"
-                        placeholder={kind === "p" ? "Texto de ayuda (opcional)" : "Descripción para el concesionario (opcional)"}
-                        value={ayuda ?? ""}
-                        onChange={(e) => (kind === "p" ? setPregunta(it.id, { ayuda: e.target.value || undefined }) : setDoc(it.id, { descripcion: e.target.value || undefined }))}
-                      />
+                      <Field label={kind === "p" ? "Texto de ayuda" : "Descripción para el concesionario"} htmlFor={idAyuda}>
+                        <input
+                          id={idAyuda}
+                          type="text"
+                          placeholder="Opcional"
+                          value={ayuda ?? ""}
+                          onChange={(e) =>
+                            kind === "p" ? setPregunta(it.id, { ayuda: e.target.value || undefined }) : setDoc(it.id, { descripcion: e.target.value || undefined })
+                          }
+                        />
+                      </Field>
                     </div>
                   </div>
                 );
@@ -220,11 +245,20 @@ export function FormularioKyc({ config, onGuardado }: { config: ConfigKyc; onGua
           />
         </Field>
       </Card>
-      <p>
-        <button type="button" className="adm-btn adm-btn--texto" onClick={() => setCat(config.catalogoDeFabrica)}>
-          Restaurar el formulario de fábrica
-        </button>
-      </p>
+      <Card
+        titulo="Formulario de fábrica"
+        descripcion="Regresa preguntas, documentos y textos a como venían. No se aplica hasta que le des Guardar."
+        acciones={
+          <button
+            type="button"
+            className="adm-btn adm-btn--secundario"
+            disabled={JSON.stringify(cat) === JSON.stringify(config.catalogoDeFabrica)}
+            onClick={() => setCat(config.catalogoDeFabrica)}
+          >
+            Restaurar
+          </button>
+        }
+      />
       {errores.length > 0 && (
         <Notice tono="error" titulo="No se pudo guardar">
           <ul>
@@ -313,7 +347,7 @@ function NuevoElemento({ tipo, onClose, onCrear }: { tipo: "pregunta" | "documen
         </header>
         <div className="adm-modal__cuerpo">
           <Field label={tipo === "pregunta" ? "Pregunta" : "Nombre del documento"}>
-            <input required value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} />
+            <input type="text" required autoFocus value={etiqueta} onChange={(e) => setEtiqueta(e.target.value)} />
           </Field>
           {tipo === "pregunta" ? (
             <>
@@ -328,17 +362,17 @@ function NuevoElemento({ tipo, onClose, onCrear }: { tipo: "pregunta" | "documen
               </Field>
               {extra.tipo === "opcion" && (
                 <Field label="Opciones (separadas por coma)">
-                  <input required value={opciones} onChange={(e) => setOpciones(e.target.value)} />
+                  <input type="text" required value={opciones} onChange={(e) => setOpciones(e.target.value)} />
                 </Field>
               )}
             </>
           ) : (
             <>
               <Field label="Descripción para el concesionario">
-                <input value={extra.descripcion} onChange={(e) => setExtra((x) => ({ ...x, descripcion: e.target.value }))} />
+                <input type="text" value={extra.descripcion} onChange={(e) => setExtra((x) => ({ ...x, descripcion: e.target.value }))} />
               </Field>
               <Field label="Antigüedad máxima en meses" ayuda="Déjalo en 0 si no vence.">
-                <input type="number" min={0} value={extra.vigenciaMeses} onChange={(e) => setExtra((x) => ({ ...x, vigenciaMeses: Number(e.target.value) }))} />
+                <input type="number" min={0} className="adm-input-corto" value={extra.vigenciaMeses} onChange={(e) => setExtra((x) => ({ ...x, vigenciaMeses: Number(e.target.value) }))} />
               </Field>
             </>
           )}

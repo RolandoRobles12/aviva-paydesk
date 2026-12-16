@@ -152,7 +152,7 @@ export function EstadoPage() {
         <Renglon
           ok={estado.verificacion.modo === "automatico"}
           titulo="Verificación de documentos"
-          accion={{ to: "/admin/ocr", label: "Configurar" }}
+          accion={{ to: "/admin/ia", label: "Configurar" }}
         >
           {estado.verificacion.modo === "automatico"
             ? `Automática, con Claude ${estado.verificacion.modelo === "sonnet" ? "Sonnet" : "Haiku"}.`

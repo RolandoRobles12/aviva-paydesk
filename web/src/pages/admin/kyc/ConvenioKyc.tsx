@@ -95,7 +95,7 @@ export function ConvenioKyc({ exp, accion, ocupado }: { exp: Expediente; accion:
                 <span className="adm-persona__acciones">
                   <Badge tono={f.estado === "signed" ? "ok" : "neutro"}>{ESTADO_FIRMA[f.estado] ?? f.estado}</Badge>
                   {f.estado !== "signed" && (
-                    <button type="button" className="adm-btn adm-btn--texto adm-btn--chico" onClick={() => navigator.clipboard.writeText(f.signUrl)}>
+                    <button type="button" className="adm-btn adm-btn--secundario adm-btn--chico" onClick={() => navigator.clipboard.writeText(f.signUrl)}>
                       Copiar enlace de firma
                     </button>
                   )}

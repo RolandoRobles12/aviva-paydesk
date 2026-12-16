@@ -661,26 +661,29 @@ export const adminSetDisposicionCallable = httpsCallable<
 >(functions, "adminSetDisposicion");
 
 export type ModoOcr = "automatico" | "apagado";
-export type ModeloOcr = "sonnet" | "haiku";
-export interface OcrConfig {
-  modo: ModoOcr;
-  modelo: ModeloOcr;
+export type ModeloIA = "sonnet" | "haiku";
+export type EsfuerzoIA = "low" | "medium" | "high";
+
+/** Configuración → IA: los modelos de cada uso y los interruptores (functions/src/http/admin/ia.ts). */
+export interface ConfigIA {
+  modelos: {
+    verificacion: { modelo: ModeloIA };
+    expedientes: { modelo: ModeloIA; effort: EsfuerzoIA };
+    asistente: { modelo: ModeloIA };
+  };
+  verificacion: { modo: ModoOcr };
+  asistente: { activo: boolean };
 }
 
-export const adminGetOcrCallable = httpsCallable<void, OcrConfig>(
-  functions,
-  "adminGetOcr",
-);
+export interface RespuestaConfigIA extends ConfigIA {
+  asistente: { activo: boolean; desdeMs: number | null; bandejaFaltante: string[] };
+}
 
-export const adminSetOcrCallable = httpsCallable<OcrConfig, { ok: true }>(
-  functions,
-  "adminSetOcr",
-);
+export const adminIaGetConfigCallable = httpsCallable<void, RespuestaConfigIA>(functions, "adminIaGetConfig");
 
-export const adminProbarOcrCallable = httpsCallable<void, { ok: boolean; mensaje: string }>(
-  functions,
-  "adminProbarOcr",
-);
+export const adminIaSetConfigCallable = httpsCallable<ConfigIA, { ok: true }>(functions, "adminIaSetConfig");
+
+export const adminIaProbarCallable = httpsCallable<void, { ok: boolean; mensaje: string }>(functions, "adminIaProbar");
 
 export interface RevisionPendiente {
   dealId: string;
@@ -780,7 +783,7 @@ export interface EstadoSistema {
   };
   revisiones: { pendientes: number; masAntiguaHoras: number | null };
   notificaciones: { activo: boolean; destinos: number; recordatorioHoras: number };
-  verificacion: { modo: ModoOcr; modelo: ModeloOcr };
+  verificacion: { modo: ModoOcr; modelo: ModeloIA };
   /** La cuenta de Google que manda los correos; null si no hay una conectada. */
   correo: { email: string; error: string | null } | null;
 }

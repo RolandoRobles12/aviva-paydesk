@@ -31,7 +31,7 @@ const DIA_A_DIA: ItemMenu[] = [
 ];
 
 const CONFIGURACION: ItemMenu[] = [
-  { to: "/admin/ocr", label: "Verificación de documentos" },
+  { to: "/admin/ia", label: "IA" },
   { to: "/admin/notificaciones", label: "Avisos en Slack" },
   { to: "/admin/correo", label: "Correo de Paydesk" },
   { to: "/admin/kyc-config", label: "Expedientes KYC" },

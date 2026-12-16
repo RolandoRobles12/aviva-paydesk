@@ -1,15 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { env } from "../config/env";
 import type { DocumentoTipo } from "./validate";
-
-import type { ModeloOcr } from "../firestore/ocrConfigRepository";
-
-const MODELOS: Record<ModeloOcr, string> = {
-  sonnet: "claude-sonnet-5-5",
-  haiku: "claude-haiku-5-5",
-};
+import { claude, ID_MODELO, respaldo, type ModeloIA } from "../ia/config";
 
 /**
  * Lo que Claude reporta de un documento. Solo hechos: las decisiones
@@ -88,15 +81,13 @@ Reglas:
 - senalesAlteracion: solo indicios concretos (tipografías o alineaciones que no coinciden en cifras clave, recortes o parches visibles, captura de pantalla de un documento editable, plantilla en blanco llenada a mano sobre una impresión distinta). No incluyas defectos normales de una foto ni de un escaneo. No incluyas si las partidas suman o no el total: eso se revisa aparte con sumaPartidas (las diferencias de centavos son redondeo de precios con IVA y son normales). Los sellos, leyendas promocionales y firmas impresos encima del texto son normales en las notas de las tiendas y no son alteración.
 - observaciones: una o dos frases en español sobre el documento.`;
 
-let client: Anthropic | null = null;
-function anthropic(): Anthropic {
-  // 50 s por intento y un reintento: el peor caso (~100 s) cabe holgado en
-  // el timeout de las funciones de subida (300 s), así que si Claude está
-  // lento la subida llega a su camino de "no verificado" en vez de morir
-  // a medias por timeout de la plataforma.
-  client ??= new Anthropic({ apiKey: env.anthropicApiKey, timeout: 50_000, maxRetries: 1 });
-  return client;
-}
+/**
+ * 50 s por intento y un reintento: el peor caso (~100 s) cabe holgado en el
+ * timeout de las funciones de subida (300 s), así que si Claude está lento la
+ * subida llega a su camino de "no verificado" en vez de morir a medias por
+ * timeout de la plataforma.
+ */
+const TIEMPO_LIMITE_MS = 50_000;
 
 const IMAGENES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 /**
@@ -168,40 +159,41 @@ const ESPERADO: Record<DocumentoTipo, string> = {
 export async function analizarDocumento(
   tipo: DocumentoTipo,
   file: { fileName: string; buffer: Buffer; mimeType?: string },
-  modelo: ModeloOcr,
+  modelo: ModeloIA,
 ): Promise<AnalisisDocumento> {
   const archivo = contenidoDelArchivo(file.buffer, file.mimeType, file.fileName);
 
-  const response = await anthropic().beta.messages.parse({
-    model: MODELOS[modelo],
-    max_tokens: 16000,
-    // Con Sonnet, si un clasificador de seguridad declina, el servidor
-    // reintenta con otro modelo dentro de la misma llamada. Haiku no tiene
-    // ese respaldo: un rechazo ahí queda como "no verificado".
-    ...(modelo === "sonnet"
-      ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
-      : {}),
-    output_config: {
-      effort: "medium",
-      format: betaZodOutputFormat(AnalisisSchema),
-    },
-    system: SISTEMA,
-    messages: [
-      {
-        role: "user",
-        content: [
-          archivo,
-          {
-            type: "text",
-            text:
-              `La tienda dice que este archivo es ${ESPERADO[tipo]}. ` +
-              "Si tiene varias páginas, son hojas o caras del mismo documento que la tienda subió juntas. " +
-              "Analízalo y reporta sus datos.",
-          },
-        ],
+  const response = await claude().beta.messages.parse(
+    {
+      model: ID_MODELO[modelo],
+      max_tokens: 16000,
+      // Con Sonnet, si un clasificador de seguridad declina, el servidor
+      // reintenta con otro modelo dentro de la misma llamada. Haiku no tiene
+      // ese respaldo: un rechazo ahí queda como "no verificado".
+      ...respaldo(modelo),
+      output_config: {
+        effort: "medium",
+        format: betaZodOutputFormat(AnalisisSchema),
       },
-    ],
-  });
+      system: SISTEMA,
+      messages: [
+        {
+          role: "user",
+          content: [
+            archivo,
+            {
+              type: "text",
+              text:
+                `La tienda dice que este archivo es ${ESPERADO[tipo]}. ` +
+                "Si tiene varias páginas, son hojas o caras del mismo documento que la tienda subió juntas. " +
+                "Analízalo y reporta sus datos.",
+            },
+          ],
+        },
+      ],
+    },
+    { timeout: TIEMPO_LIMITE_MS },
+  );
 
   if (response.stop_reason === "refusal") {
     throw new AnalisisNoDisponibleError("El modelo declinó analizar el documento.");
@@ -212,14 +204,4 @@ export async function analizarDocumento(
     );
   }
   return response.parsed_output;
-}
-
-/**
- * Diagnóstico para el admin: confirma que la llave existe y que el modelo
- * configurado es accesible, sin gastar tokens (consulta el modelo, no le
- * manda un mensaje).
- */
-export async function probarConexion(modelo: ModeloOcr): Promise<string> {
-  const info = await anthropic().models.retrieve(MODELOS[modelo]);
-  return info.display_name ?? info.id;
 }

@@ -221,6 +221,10 @@
   margin: -0.5rem 0 1.5rem;
   border-bottom: 1px solid var(--adm-borde);
   overflow-x: auto;
+  /* Sin esto, el borde de la pestaña activa (margin-bottom: -1px) desborda
+     un pixel hacia abajo y Windows pinta una barra de desplazamiento vertical. */
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .adm-tabs a {
@@ -515,6 +519,9 @@
 .adm-main input[type="number"],
 .adm-main input[type="date"],
 .adm-main input[type="search"],
+.adm-main input[type="url"],
+.adm-main input[type="tel"],
+.adm-main input:not([type]),
 .adm-main select,
 .adm-main textarea {
   font-family: var(--font-body);
@@ -646,8 +653,10 @@
   padding: 0.4rem 0.7rem;
   border: 1px solid var(--adm-borde);
   border-radius: 999px;
+  font-family: var(--font-body);
   font-size: 0.86rem;
   font-weight: 600;
+  color: var(--negro-off);
   cursor: pointer;
   background: var(--blanco);
 }
@@ -665,6 +674,10 @@
   gap: 0.75rem;
   cursor: pointer;
   font-weight: 700;
+}
+
+.adm-card > .adm-switch {
+  margin-bottom: 1rem;
 }
 
 .adm-switch input {
@@ -833,7 +846,8 @@
   flex-wrap: wrap;
 }
 
-.adm-fila__principal input[type="text"] {
+.adm-fila__principal input[type="text"],
+.adm-fila__principal input[type="email"] {
   flex: 1 1 220px;
 }
 
@@ -1741,6 +1755,104 @@
   color: var(--adm-texto-suave);
 }
 
+/* --- Editor del formulario KYC ----------------------------------------- */
+
+/* El título de una sección se edita en el mismo lugar donde se lee. */
+.adm-main input.adm-input-titulo {
+  width: min(28rem, 100%);
+  box-sizing: border-box;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--negro-off);
+}
+
+.adm-card__head:has(.adm-input-titulo) > div:first-child {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.adm-kyc-item--oculto {
+  background: #f6f8fa;
+  border-style: dashed;
+}
+
+.adm-kyc-item--oculto .adm-fila__principal input[type="text"] {
+  color: var(--adm-texto-suave);
+}
+
+.adm-kyc-item__tipo {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+/* PF, PFAE y PM lado a lado, cada uno con su etiqueta arriba. */
+.adm-kyc-aplica {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.adm-kyc-aplica label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--adm-texto-suave);
+}
+
+.adm-kyc-aplica select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.adm-kyc-item .adm-fila__extra > .adm-field {
+  margin: 0.75rem 0 0;
+}
+
+.adm-kyc-item .adm-fila__extra input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Datos de un firmante: tres campos con etiqueta. */
+.adm-campos-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 0.75rem;
+}
+
+.adm-campos-3 > .adm-field {
+  margin-bottom: 0.5rem;
+  min-width: 0;
+}
+
+.adm-campos-3 input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.adm-fila__titulo {
+  margin: 0 0 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--negro-off);
+}
+
+.adm-main input.adm-input-corto {
+  width: 9rem;
+}
+
+@media (max-width: 640px) {
+  .adm-kyc-aplica,
+  .adm-campos-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* En iPhone, un campo con letra de menos de 16px hace zoom al tocarlo y la
    pantalla queda descuadrada. */
 @media (max-width: 640px) {
@@ -1749,6 +1861,9 @@
   .adm-main input[type="number"],
   .adm-main input[type="date"],
   .adm-main input[type="search"],
+  .adm-main input[type="url"],
+  .adm-main input[type="tel"],
+  .adm-main input:not([type]),
   .adm-main select,
   .adm-main textarea {
     font-size: 16px;

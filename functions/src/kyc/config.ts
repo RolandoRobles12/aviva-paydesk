@@ -14,11 +14,6 @@ export const KYC = {
   get zapsignWebhookSecret(): string {
     return process.env.ZAPSIGN_WEBHOOK_SECRET?.trim() ?? "";
   },
-  get anthropicApiKey(): string {
-    const v = process.env.ANTHROPIC_API_KEY;
-    if (!v) throw new Error("Missing required environment variable: ANTHROPIC_API_KEY");
-    return v;
-  },
 };
 
 /**

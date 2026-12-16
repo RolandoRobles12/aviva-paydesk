@@ -145,18 +145,11 @@ export function BandejaConfigPage() {
 
       <Card
         titulo="Asistente de expedientes"
-        descripcion="Un menú de números, sin IA, que contesta a los concesionarios con expediente en curso: estado del expediente, su enlace, recibir documentos por el chat (se leen y revisan igual que en el formulario) y pasar con una persona."
+        descripcion="El asistente que contesta con IA a los concesionarios en esta bandeja se prende y se configura en IA, junto con todo lo demás que usa Claude. La bandeja se revisa cada minuto aunque nadie la tenga abierta, con o sin asistente, para mandar los avisos de expedientes que esperan a que la tienda escriba."
       >
-        <Switch checked={form.botActivo} onChange={(v) => set("botActivo", v)}>
-          Prender el asistente. Solo contesta los mensajes que lleguen después de prenderlo. (La bandeja se revisa cada minuto aunque nadie la tenga abierta, con o sin asistente, para mandar los avisos de expedientes que esperan a que la tienda escriba.)
-        </Switch>
-        <Detalles resumen="Cuándo contesta y cuándo se calla">
-          <ul>
-            <li>Solo en conversaciones ligadas a un expediente (o a la tienda de un expediente) que no esté cancelado.</li>
-            <li>Se calla 12 horas cuando alguien de Aviva escribe en la conversación desde Paydesk, 24 horas cuando la tienda elige «Hablar con una persona» (o hasta que escriba «menú»), y mientras alguien lo pause desde la conversación.</li>
-            <li>Lo que contesta queda en la conversación con el nombre «Asistente de Aviva», y lo que guarda en el expediente queda en su bitácora.</li>
-          </ul>
-        </Detalles>
+        <p>
+          {form.botActivo ? "Prendido." : "Apagado."} <Link to="/admin/ia">Configurar en IA</Link>
+        </p>
       </Card>
 
       <Card titulo="Plantilla para reabrir la conversación" descripcion="Pasadas 24 horas desde el último mensaje de la tienda, WhatsApp solo acepta plantillas aprobadas, y la API de HubSpot no las envía. Paydesk llena una propiedad del contacto y un workflow de HubSpot manda la plantilla.">

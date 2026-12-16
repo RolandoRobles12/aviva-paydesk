@@ -141,11 +141,11 @@ export function ExpedienteKycPage() {
                     Recordatorio
                   </button>
                 )}
-                <button type="button" className="adm-btn adm-btn--texto" onClick={() => setEditar(true)}>
+                <button type="button" className="adm-btn adm-btn--secundario" onClick={() => setEditar(true)}>
                   Editar
                 </button>
-                <button type="button" className="adm-btn adm-btn--texto" onClick={() => setCancelar(true)}>
-                  Cancelar
+                <button type="button" className="adm-btn adm-btn--peligro" onClick={() => setCancelar(true)}>
+                  Cancelar expediente
                 </button>
               </>
             )}

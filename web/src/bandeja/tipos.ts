@@ -57,8 +57,16 @@ export interface RespuestaHilo {
   urlHubspot: string | null;
   plantillaDisponible: boolean;
   syncError: string | null;
-  /** El bot de expedientes en esta conversación; null si no la atiende (apagado o sin tienda ligada). */
-  bot?: { pausado: boolean; pausadoPor: string | null; pausadoHastaMs: number | null } | null;
+  /** El asistente de expedientes en esta conversación: si contesta aquí y, si no, por qué. */
+  bot?: {
+    activo: boolean;
+    atiende: boolean;
+    motivo: string | null;
+    pausado: boolean;
+    pausadoPor: string | null;
+    pausadoHastaMs: number | null;
+    ultimaRevision: { ms: number; texto: string } | null;
+  } | null;
 }
 
 export interface ConfigBandeja {

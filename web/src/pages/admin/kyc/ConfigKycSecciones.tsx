@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { BarraGuardar, Card, Field, Notice, Switch } from "../../../components/admin/ui";
 import { llamar, mensajeError } from "../../../kyc/api";
 import type { ConfigKyc, ContratoConfig } from "../../../kyc/tipos";
@@ -135,9 +136,7 @@ const AUTH: { id: ContratoConfig["authMode"]; label: string }[] = [
 
 export function ConvenioConfigKyc({ config, onGuardado }: Props) {
   const [c, setC] = useState<ContratoConfig>(config.contrato);
-  const [ocr, setOcr] = useState(config.ocr);
   const contrato = useGuardar(onGuardado);
-  const lectura = useGuardar(onGuardado);
   const set = <K extends keyof ContratoConfig>(k: K, v: ContratoConfig[K]) => setC((x) => ({ ...x, [k]: v }));
   const setFirmante = (i: number, campo: "nombre" | "email" | "cargo", v: string) =>
     set(
@@ -156,10 +155,10 @@ export function ConvenioConfigKyc({ config, onGuardado }: Props) {
           </select>
         </Field>
         <Field label="Plantilla del convenio estándar" ayuda="En ZapSign: Modelos → abre la plantilla → el token de la URL.">
-          <input value={c.plantillas.estandar} onChange={(e) => set("plantillas", { ...c.plantillas, estandar: e.target.value.trim() })} />
+          <input type="text" className="adm-mono" value={c.plantillas.estandar} onChange={(e) => set("plantillas", { ...c.plantillas, estandar: e.target.value.trim() })} />
         </Field>
         <Field label="Plantilla del MODELO 2.0 (tablet)">
-          <input value={c.plantillas.tablet} onChange={(e) => set("plantillas", { ...c.plantillas, tablet: e.target.value.trim() })} />
+          <input type="text" className="adm-mono" value={c.plantillas.tablet} onChange={(e) => set("plantillas", { ...c.plantillas, tablet: e.target.value.trim() })} />
         </Field>
         <Field label="Cómo se identifican los firmantes" ayuda="Para los firmantes que se agregan después del primero; el del primero se configura en la plantilla de ZapSign.">
           <select value={c.authMode} onChange={(e) => set("authMode", e.target.value as ContratoConfig["authMode"])}>
@@ -177,23 +176,35 @@ export function ConvenioConfigKyc({ config, onGuardado }: Props) {
           Que ZapSign mande los enlaces de firma (si no, salen del correo de Paydesk)
         </Switch>
         <Field label="Carpeta en ZapSign">
-          <input value={c.carpetaZapSign} onChange={(e) => set("carpetaZapSign", e.target.value)} />
+          <input type="text" value={c.carpetaZapSign} onChange={(e) => set("carpetaZapSign", e.target.value)} />
         </Field>
         <Field label="Lugar de firma por defecto" ayuda="Se usa si el concesionario no capturó municipio y estado.">
-          <input value={c.lugarFirmaDefault} onChange={(e) => set("lugarFirmaDefault", e.target.value)} />
+          <input type="text" value={c.lugarFirmaDefault} onChange={(e) => set("lugarFirmaDefault", e.target.value)} />
         </Field>
       </Card>
       <Card titulo="Firmantes de Aviva" descripcion="El apoderado que firma todos los convenios (el texto del convenio menciona a Salvador Hernández Díaz de León).">
         {!c.firmantesAviva.length && <Notice tono="warn">Agrega al menos un firmante de Aviva para poder enviar convenios.</Notice>}
         {c.firmantesAviva.map((f, i) => (
           <div key={i} className="adm-fila">
+            <div className="adm-campos-3">
+              <Field label="Nombre" htmlFor={`firmante-${i}-nombre`}>
+                <input id={`firmante-${i}-nombre`} type="text" value={f.nombre} onChange={(e) => setFirmante(i, "nombre", e.target.value)} />
+              </Field>
+              <Field label="Correo" htmlFor={`firmante-${i}-email`}>
+                <input id={`firmante-${i}-email`} type="email" value={f.email} onChange={(e) => setFirmante(i, "email", e.target.value)} />
+              </Field>
+              <Field label="Cargo" htmlFor={`firmante-${i}-cargo`}>
+                <input id={`firmante-${i}-cargo`} type="text" value={f.cargo ?? ""} onChange={(e) => setFirmante(i, "cargo", e.target.value)} />
+              </Field>
+            </div>
             <div className="adm-fila__principal">
-              <input type="text" aria-label="Nombre" placeholder="Nombre" value={f.nombre} onChange={(e) => setFirmante(i, "nombre", e.target.value)} />
-              <input type="text" aria-label="Correo" placeholder="Correo" value={f.email} onChange={(e) => setFirmante(i, "email", e.target.value)} />
-              <input type="text" aria-label="Cargo" placeholder="Cargo" value={f.cargo ?? ""} onChange={(e) => setFirmante(i, "cargo", e.target.value)} />
               <span className="adm-fila__acciones">
-                <button type="button" className="adm-btn adm-btn--texto adm-btn--chico" onClick={() => set("firmantesAviva", c.firmantesAviva.filter((_, j) => j !== i))}>
-                  Quitar
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--peligro adm-btn--chico"
+                  onClick={() => set("firmantesAviva", c.firmantesAviva.filter((_, j) => j !== i))}
+                >
+                  Quitar firmante
                 </button>
               </span>
             </div>
@@ -214,31 +225,6 @@ export function ConvenioConfigKyc({ config, onGuardado }: Props) {
         onGuardar={() => contrato.guardar("adminKycSetConvenio", { contrato: c }, "Convenio y firmantes guardados.")}
         onDescartar={() => setC(config.contrato)}
       />
-      <Card
-        titulo="Lectura de documentos (Claude)"
-        descripcion="Opus lee mejor escrituras largas y fotos difíciles; Haiku es mucho más barato. Es aparte de la verificación de cotizaciones."
-        pie={
-          <button type="button" className="adm-btn adm-btn--primario" disabled={lectura.guardando} onClick={() => lectura.guardar("adminKycSetOcr", { ocr }, "Lectura guardada.")}>
-            Guardar lectura
-          </button>
-        }
-      >
-        <Field label="Modelo">
-          <select value={ocr.modelo} onChange={(e) => setOcr((x) => ({ ...x, modelo: e.target.value }))}>
-            <option value="claude-opus-5-5">Claude Opus 5.5 (recomendado)</option>
-            <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
-            <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
-          </select>
-        </Field>
-        <Field label="Esfuerzo">
-          <select value={ocr.effort} onChange={(e) => setOcr((x) => ({ ...x, effort: e.target.value as "medium" }))}>
-            <option value="low">Bajo (más rápido)</option>
-            <option value="medium">Medio</option>
-            <option value="high">Alto (más preciso)</option>
-          </select>
-        </Field>
-        {lectura.mensaje && <Notice tono={lectura.mensaje.ok ? "ok" : "error"}>{lectura.mensaje.texto}</Notice>}
-      </Card>
     </>
   );
 }
@@ -260,8 +246,8 @@ export function CorreosKyc({ config, onGuardado }: Props) {
   return (
     <>
       <Notice>
-        Los correos salen de la cuenta conectada en <a href="/admin/correo">Correo de Paydesk</a>. Los avisos internos (expediente por revisar, convenio firmado) llegan
-        por Slack: actívalos en <a href="/admin/notificaciones">Avisos en Slack</a>.
+        Los correos salen de la cuenta conectada en <Link to="/admin/correo">Correo de Paydesk</Link>. Los avisos internos (expediente por revisar, convenio firmado) llegan
+        por Slack: actívalos en <Link to="/admin/notificaciones">Avisos en Slack</Link>.
       </Notice>
       <Card
         titulo="Plazos"
@@ -272,20 +258,20 @@ export function CorreosKyc({ config, onGuardado }: Props) {
         }
       >
         <Field label="Vigencia del enlace del concesionario (días)">
-          <input type="number" min={1} value={plazos.diasVigenciaLink} onChange={(e) => setPlazos((x) => ({ ...x, diasVigenciaLink: Number(e.target.value) }))} />
+          <input type="number" min={1} className="adm-input-corto" value={plazos.diasVigenciaLink} onChange={(e) => setPlazos((x) => ({ ...x, diasVigenciaLink: Number(e.target.value) }))} />
         </Field>
         <Field label="Recordatorio cada (días)" ayuda="0 para no mandar recordatorios.">
-          <input type="number" min={0} value={plazos.diasRecordatorio} onChange={(e) => setPlazos((x) => ({ ...x, diasRecordatorio: Number(e.target.value) }))} />
+          <input type="number" min={0} className="adm-input-corto" value={plazos.diasRecordatorio} onChange={(e) => setPlazos((x) => ({ ...x, diasRecordatorio: Number(e.target.value) }))} />
         </Field>
         <Field label="Avisar documentos por vencer con (días de anticipación)">
-          <input type="number" min={1} value={plazos.diasAvisoVencimiento} onChange={(e) => setPlazos((x) => ({ ...x, diasAvisoVencimiento: Number(e.target.value) }))} />
+          <input type="number" min={1} className="adm-input-corto" value={plazos.diasAvisoVencimiento} onChange={(e) => setPlazos((x) => ({ ...x, diasAvisoVencimiento: Number(e.target.value) }))} />
         </Field>
         {general.mensaje && <Notice tono={general.mensaje.ok ? "ok" : "error"}>{general.mensaje.texto}</Notice>}
       </Card>
       <Card titulo="Textos de los correos" descripcion="Puedes cambiar el asunto y el primer párrafo. Usa {nombre} y {tienda}. Vacío usa el texto de fábrica.">
         {Object.keys(config.correos.defaults).map((k) => (
           <div key={k} className="adm-fila">
-            <strong>{NOMBRES[k] ?? k}</strong>
+            <h3 className="adm-fila__titulo">{NOMBRES[k] ?? k}</h3>
             <Field label="Asunto">
               <input
                 type="text"

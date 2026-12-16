@@ -31,7 +31,7 @@ export interface ConfigBandeja {
   /** La primera vez, cuántos días hacia atrás se traen conversaciones. */
   diasIniciales: number;
   /**
-   * El bot de expedientes (bot.ts): contesta con un menú a los concesionarios con
+   * El asistente de expedientes (bot.ts): contesta con IA a los concesionarios con
    * expediente en curso. Apagado, la bandeja no se revisa cada minuto.
    */
   botActivo: boolean;
