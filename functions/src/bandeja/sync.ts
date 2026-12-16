@@ -19,6 +19,12 @@ const CANDADO_MS = 4 * 60 * 1000;
 const MAX_INTENTOS = 5;
 const CONCURRENCIA = 5;
 const REFRESCAR_CONTACTO_MS = 24 * 3600 * 1000;
+/**
+ * Sin tienda ni expediente ligado se vuelve a buscar seguido: el expediente pudo
+ * crearse después de que la conversación se trajo (la invitación llega a un chat
+ * que ya existía) y el asistente solo contesta conversaciones ligadas.
+ */
+const REFRESCAR_SIN_TIENDA_MS = 2 * 60 * 1000;
 
 export interface TiendaLigada {
   /** Una tienda de Paydesk, o un expediente KYC (la tienda todavía no se da de alta). */
@@ -145,7 +151,8 @@ export async function sincronizarHilo(
   const contactoId = hilo.associatedContactId !== undefined ? String(hilo.associatedContactId) : null;
   const telefono = mensajes.find((m) => m.telefono)?.telefono ?? previo?.telefono ?? null;
   let { nombre, email, tienda, contactoLeidoMs } = previo ?? { nombre: "", email: null, tienda: null, contactoLeidoMs: 0 };
-  if (!previo || previo.contactoId !== contactoId || ahora - (contactoLeidoMs ?? 0) > REFRESCAR_CONTACTO_MS) {
+  const refrescar = !tienda ? REFRESCAR_SIN_TIENDA_MS : REFRESCAR_CONTACTO_MS;
+  if (!previo || previo.contactoId !== contactoId || ahora - (contactoLeidoMs ?? 0) > refrescar) {
     try {
       const p = contactoId ? await leerContacto(contactoId) : {};
       nombre = nombreContacto(p) || mensajes.find((m) => m.direccion === "entrante" && m.remitente)?.remitente || "";

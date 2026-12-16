@@ -370,6 +370,7 @@ function Conversacion({
   }
 
   const sinCerrar = !!hilo.cerrarDesdeMs && hilo.cerrarDesdeMs > Date.now();
+  const avisoBot = textoAvisoBot(datos?.bot ?? null, !!hilo.tienda);
   const cierraPronto = hilo.ventanaAbierta && hilo.cierreVentanaMs && hilo.cierreVentanaMs - Date.now() < 3 * 3600 * 1000;
   let anterior: MensajeLocal | null = null;
 
@@ -405,7 +406,7 @@ function Conversacion({
               Abrir en HubSpot
             </a>
           )}
-          {datos?.bot && (
+          {datos?.bot && (datos.bot.atiende || datos.bot.pausado) && (
             <button
               type="button"
               className="wa-boton-texto"
@@ -415,7 +416,7 @@ function Conversacion({
                   ? datos.bot.pausadoPor
                     ? `Lo pausó ${datos.bot.pausadoPor}.`
                     : "La tienda pidió hablar con una persona."
-                  : "El asistente contesta con un menú. También se calla 12 horas cuando alguien de Aviva escribe aquí."
+                  : "El asistente contesta con IA, solo sobre el expediente. También se calla 12 horas cuando alguien de Aviva escribe aquí."
               }
               onClick={() =>
                 accion("adminBandejaBot", { pausar: !datos.bot!.pausado }, datos.bot!.pausado ? "El asistente vuelve a contestar en esta conversación." : "El asistente ya no contesta en esta conversación.")
@@ -444,10 +445,11 @@ function Conversacion({
         </div>
       </header>
 
-      {(error || datos?.syncError || aviso) && (
+      {(error || datos?.syncError || aviso || avisoBot) && (
         <div className="wa-chat__avisos">
           {error && <p className="wa-aviso wa-aviso--error">{error}</p>}
           {!error && datos?.syncError && <p className="wa-aviso">{datos.syncError}</p>}
+          {!error && avisoBot && <p className="wa-aviso">{avisoBot}</p>}
           {aviso && <p className={`wa-aviso${aviso.ok ? " wa-aviso--ok" : " wa-aviso--error"}`}>{aviso.texto}</p>}
         </div>
       )}
@@ -884,4 +886,22 @@ function IconoChat() {
       <circle cx="32" cy="23" r="2" fill="currentColor" />
     </svg>
   );
+}
+
+/**
+ * El aviso del asistente en la conversación: por qué no contesta aquí, si está
+ * pausado o si falló la última vez. Apagado, solo se avisa en conversaciones ligadas.
+ */
+function textoAvisoBot(bot: RespuestaHilo["bot"], ligada: boolean): string | null {
+  if (!bot) return null;
+  const ultima = bot.ultimaRevision
+    ? ` Última revisión (${new Date(bot.ultimaRevision.ms).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}): ${bot.ultimaRevision.texto}.`
+    : "";
+  if (!bot.activo) return ligada ? bot.motivo : null;
+  if (!bot.atiende) return bot.motivo + ultima;
+  if (bot.pausado)
+    return `Asistente pausado${bot.pausadoPor ? ` por ${bot.pausadoPor}` : ": la tienda pidió hablar con una persona"}${
+      bot.pausadoHastaMs && bot.pausadoHastaMs - Date.now() < 30 * 864e5 ? ` (vuelve a contestar en ${duracion(bot.pausadoHastaMs - Date.now())})` : ""
+    }.`;
+  return bot.ultimaRevision && bot.ultimaRevision.texto !== "contestó" ? `Asistente activo.${ultima}` : null;
 }

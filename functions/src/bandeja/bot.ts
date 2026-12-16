@@ -2,8 +2,10 @@ import { getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { cargarCatalogo } from "../kyc/catalogo/catalog";
 import { preguntasFaltantes, slotsAplicables } from "../kyc/catalogo/requirements";
+import { NOMBRE_TIPO_PERSONA } from "../kyc/catalogo/types";
 import { urlFormulario } from "../kyc/correos/notify";
 import { cargarDocumentos } from "../kyc/expedientes/evaluate";
+import { nombreTienda } from "../kyc/expedientes/folio";
 import { editable, expedientes } from "../kyc/expedientes/repository";
 import type { DocumentoSubido, Expediente } from "../kyc/expedientes/types";
 import { CONCESIONARIO, logActivity } from "../kyc/lib/activityLog";
@@ -15,29 +17,31 @@ import { BOT, enviarTexto } from "./enviar";
 import { expedienteDeConversacion } from "../kyc/whatsapp";
 import { hiloRef, type HiloBandeja } from "./sync";
 import type { MensajeBandeja } from "./tipos";
-import { interpretar } from "./botIntencion";
+import { preguntarAClaude } from "./botIA";
 import {
-  necesitaInterpretar,
-  responder,
-  textoMenu,
-  type AccionBot,
+  archivosVigentes,
+  revisarSalida,
+  TEXTO_FALLO,
   type ArchivoRecibido,
   type ContextoBot,
+  type DocumentoAGuardar,
   type DocumentoPendiente,
-  type PasoBot,
-} from "./botMenu";
+  type MensajeHistorial,
+} from "./botReglas";
 
 /**
- * El bot de expedientes en la bandeja de WhatsApp (ver botMenu.ts para las reglas).
- * Lo corre la tarea de cada minuto (programadas/bandejaBot.ts), después de traer lo
- * nuevo de HubSpot: atiende los mensajes de las tiendas que llegaron desde la última
- * vez, solo en conversaciones ligadas a un expediente en curso.
+ * El asistente de expedientes en la bandeja de WhatsApp (ver botReglas.ts para las
+ * reglas). Lo corre la tarea de cada minuto (programadas/bandejaBot.ts), después de
+ * traer lo nuevo de HubSpot: atiende los mensajes de las tiendas que llegaron desde
+ * la última vez, solo en conversaciones ligadas a un expediente en curso.
  *
  * Se calla en una conversación:
  * - 12 horas después de que alguien de Aviva escribió desde Paydesk;
- * - 24 horas cuando la tienda pidió hablar con una persona (opción 4), o hasta que
- *   escriba «menú»;
+ * - 24 horas cuando la tienda pidió hablar con una persona;
  * - mientras alguien lo pausó desde la bandeja.
+ *
+ * Lo que decide cada vez (contestó, o por qué no) queda en `ultimaRevision`, y la
+ * bandeja lo muestra en la conversación.
  */
 
 const PAUSA_HUMANO_MS = 12 * 3600 * 1000;
@@ -46,6 +50,11 @@ const PAUSA_PERSONA_MS = 24 * 3600 * 1000;
 const MAXIMA_ANTIGUEDAD_MS = 2 * 3600 * 1000;
 /** Candado por conversación: una subida con lectura de Claude puede tardar. */
 const CANDADO_MS = 5 * 60 * 1000;
+/** Cuánta conversación ve Claude. */
+const HISTORIAL_MS = 3 * 24 * 3600 * 1000;
+const HISTORIAL_MAX = 30;
+/** Fallas seguidas de Claude antes de avisarle a la tienda y pasarla con una persona. */
+const MAX_FALLOS = 3;
 
 /** Los estados en los que el bot atiende: el expediente está en curso. */
 const ESTADOS_ATENDIDOS = new Set<Expediente["estado"]>([
@@ -59,22 +68,31 @@ const ESTADOS_ATENDIDOS = new Set<Expediente["estado"]>([
   "firmado",
 ]);
 
+export type MotivoBot = "contesto" | "sin_expediente" | "expediente_inactivo" | "humano" | "pausado" | "fallo_claude";
+
 export interface EstadoBot {
-  paso: PasoBot;
+  /** Fotos y PDF que mandó la tienda y todavía no se guardan en el expediente. */
+  archivos: ArchivoRecibido[];
   /** El último mensaje de la tienda que ya se atendió (ms). */
   procesadoHastaMs: number;
   /** Callado hasta (ms): pidió una persona, o alguien lo pausó desde la bandeja. */
   pausadoHastaMs: number;
-  /** Quién lo pausó desde la bandeja (null: lo pausó la tienda con la opción 4). */
+  /** Quién lo pausó desde la bandeja (null: lo pausó la tienda al pedir una persona). */
   pausadoPor: string | null;
   ocupadoHasta: number;
+  /** Ya se presentó en esta conversación. */
+  presentado: boolean;
+  /** Fallas seguidas de Claude. */
+  fallos: number;
+  /** Lo último que decidió y por qué. */
+  ultimaRevision: { ms: number; motivo: MotivoBot } | null;
 }
 
 export const botRef = (threadId: string) => getFirestore().collection(COL.bot).doc(threadId);
 
-export async function leerEstadoBot(threadId: string): Promise<EstadoBot | null> {
+export async function leerEstadoBot(threadId: string): Promise<Partial<EstadoBot> | null> {
   const d = (await botRef(threadId).get()).data();
-  return d ? (d as EstadoBot) : null;
+  return d ? (d as Partial<EstadoBot>) : null;
 }
 
 /** Pausa o reactiva el bot en una conversación (botón de la bandeja). */
@@ -87,6 +105,19 @@ export async function pausarBot(threadId: string, pausar: boolean, por: string):
   );
 }
 
+/** El expediente que atiende el bot en esta conversación, o por qué no atiende. */
+export async function expedienteAtendido(
+  hilo: HiloBandeja,
+): Promise<{ id: string; exp: Expediente } | { motivo: "sin_expediente" | "expediente_inactivo"; estado: Expediente["estado"] | null }> {
+  const ligado = await expedienteDeConversacion(hilo);
+  if (!ligado) return { motivo: "sin_expediente", estado: null };
+  // Con el convenio firmado la tienda ya opera y habla de otras cosas: el asistente solo atiende si hay documentos por actualizar.
+  const firmadoSinPendientes = ligado.exp.estado === "firmado" && !ligado.exp.actualizacion?.slots?.length;
+  if (!ESTADOS_ATENDIDOS.has(ligado.exp.estado) || firmadoSinPendientes)
+    return { motivo: "expediente_inactivo", estado: ligado.exp.estado };
+  return ligado;
+}
+
 /** Las conversaciones con mensajes de tiendas recientes que podrían necesitar al bot. */
 export async function atenderPendientes(cfg: ConfigBandeja): Promise<{ atendidas: number }> {
   if (!cfg.botActivo) return { atendidas: 0 };
@@ -95,7 +126,6 @@ export async function atenderPendientes(cfg: ConfigBandeja): Promise<{ atendidas
   let atendidas = 0;
   for (const d of snap.docs) {
     const hilo = d.data() as HiloBandeja;
-    if (hilo.tienda?.tipo !== "expediente" && hilo.tienda?.tipo !== "tienda") continue;
     try {
       if (await atenderHilo(hilo, cfg, desde)) atendidas++;
     } catch (err) {
@@ -106,32 +136,47 @@ export async function atenderPendientes(cfg: ConfigBandeja): Promise<{ atendidas
   return { atendidas };
 }
 
+const PALABRA_ADJUNTO: Record<ArchivoRecibido["tipo"], string> = {
+  imagen: "una foto",
+  archivo: "un archivo",
+  audio: "una nota de voz",
+  video: "un video",
+  ubicacion: "una ubicación",
+};
+
+/** El texto de un mensaje para Claude, con lo que trae adjunto. */
+function textoParaHistorial(m: MensajeBandeja): string {
+  const adjuntos = m.adjuntos.map((a) => `[mandó ${PALABRA_ADJUNTO[a.tipo]}${a.nombre ? ` «${a.nombre}»` : ""}]`);
+  return [m.texto.trim(), ...adjuntos].filter(Boolean).join(" ").slice(0, 2000);
+}
+
 async function atenderHilo(hilo: HiloBandeja, cfg: ConfigBandeja, desde: number): Promise<boolean> {
   const ref = botRef(hilo.id);
   const ahora = Date.now();
   const tomado = await getFirestore().runTransaction(async (tx) => {
-    const d = (await tx.get(ref)).data() as Partial<EstadoBot> | undefined;
+    const d = (await tx.get(ref)).data() as Partial<EstadoBot> & { paso?: unknown } | undefined;
     if ((d?.ocupadoHasta ?? 0) > ahora) return null;
     if ((d?.procesadoHastaMs ?? 0) >= (hilo.ultimoEntranteMs ?? 0)) return null;
     tx.set(ref, { ocupadoHasta: ahora + CANDADO_MS }, { merge: true });
     return { d: d ?? null };
   });
   if (!tomado) return false;
-  // Sin paso guardado es la primera vez que el bot atiende esta conversación (pausarBot puede haber dejado solo la pausa).
-  const estado = tomado.d?.paso ? tomado.d : null;
-  const previo: EstadoBot = {
-    paso: tomado.d?.paso ?? { paso: "menu" },
-    procesadoHastaMs: tomado.d?.procesadoHastaMs ?? 0,
-    pausadoHastaMs: tomado.d?.pausadoHastaMs ?? 0,
-    pausadoPor: tomado.d?.pausadoPor ?? null,
-    ocupadoHasta: 0,
+  const d = tomado.d;
+  const previo = {
+    archivos: d?.archivos ?? [],
+    procesadoHastaMs: d?.procesadoHastaMs ?? 0,
+    pausadoHastaMs: d?.pausadoHastaMs ?? 0,
+    // `paso` es del menú de números de antes: si lo tiene, ya se había presentado.
+    presentado: d?.presentado === true || !!d?.paso,
+    fallos: d?.fallos ?? 0,
   };
+  const guardar = (cambios: Partial<EstadoBot>, motivo?: MotivoBot) =>
+    ref.set({ ...cambios, ...(motivo ? { ultimaRevision: { ms: Date.now(), motivo } } : {}), ocupadoHasta: 0 }, { merge: true });
+
   const corte = Math.max(previo.procesadoHastaMs, desde);
-  const snap = await hiloRef(hilo.id).collection("mensajes").where("elMs", ">", corte - PAUSA_HUMANO_MS).orderBy("elMs").get();
-  const mensajes = snap.docs.map((d) => d.data() as MensajeBandeja);
+  const snap = await hiloRef(hilo.id).collection("mensajes").orderBy("elMs", "desc").limit(HISTORIAL_MAX + 10).get();
+  const mensajes = snap.docs.map((x) => x.data() as MensajeBandeja).reverse();
   const nuevos = mensajes.filter((m) => m.direccion === "entrante" && m.elMs > corte);
-  const guardar = (cambios: Partial<EstadoBot>) =>
-    ref.set({ ...cambios, ocupadoHasta: 0 }, { merge: true });
   if (!nuevos.length) {
     await guardar({});
     return false;
@@ -142,77 +187,105 @@ async function atenderHilo(hilo: HiloBandeja, cfg: ConfigBandeja, desde: number)
   const humano = mensajes.some(
     (m) => m.direccion === "saliente" && m.enviadoPor && m.enviadoPor.email !== BOT.email && ahora - m.elMs < PAUSA_HUMANO_MS,
   );
-  const pidioMenu = nuevos.some((m) => /^\s*men[uú]\s*$/i.test(m.texto));
-  const pausado = previo.pausadoHastaMs > ahora && !(pidioMenu && !previo.pausadoPor);
-  if (humano || pausado) {
-    await guardar({ procesadoHastaMs: hasta });
+  if (humano) {
+    await guardar({ procesadoHastaMs: hasta }, "humano");
     return false;
   }
-
-  const ligado = await expedienteDeConversacion(hilo);
-  // Con el convenio firmado la tienda ya opera y habla de otras cosas: el asistente solo atiende si hay documentos por actualizar.
-  const firmadoSinPendientes = ligado?.exp.estado === "firmado" && !ligado.exp.actualizacion?.slots?.length;
-  if (!ligado || !ESTADOS_ATENDIDOS.has(ligado.exp.estado) || firmadoSinPendientes) {
-    await guardar({ procesadoHastaMs: hasta });
+  if (previo.pausadoHastaMs > ahora) {
+    await guardar({ procesadoHastaMs: hasta }, "pausado");
     return false;
   }
-  const { id: expedienteId } = ligado;
-  let ctx = await contexto(expedienteId, ligado.exp);
+  const atendido = await expedienteAtendido(hilo);
+  if ("motivo" in atendido) {
+    await guardar({ procesadoHastaMs: hasta }, atendido.motivo);
+    return false;
+  }
+  const { id: expedienteId, exp } = atendido;
+  const ctx = await contexto(expedienteId, exp);
 
-  let paso: PasoBot = pidioMenu ? { paso: "menu" } : previo.paso;
-  let primero = !estado || previo.pausadoHastaMs > 0;
-  let pausadoHastaMs = pidioMenu ? 0 : previo.pausadoHastaMs;
-  let textos: string[] = [];
-  let leido = true;
-  for (const m of nuevos) {
-    const archivos: ArchivoRecibido[] = m.adjuntos
+  const recibidos: ArchivoRecibido[] = nuevos.flatMap((m) =>
+    m.adjuntos
       .filter((a) => a.fileId)
-      .map((a) => ({ fileId: a.fileId as string, nombre: a.nombre, tipo: a.tipo }));
-    // Solo si escribió con palabras: Claude elige una opción del menú; las respuestas siguen siendo los textos fijos.
-    const intencion = necesitaInterpretar(paso, m.texto) ? await interpretar(m.texto, ctx.pendientes) : null;
-    const r = responder(paso, { texto: m.texto, archivos, intencion }, ctx, primero);
-    primero = false;
-    textos.push(...r.textos);
-    paso = r.siguiente;
-    if (r.accion?.tipo === "pausar") {
-      pausadoHastaMs = ahora + PAUSA_PERSONA_MS;
-      leido = false; // Que el equipo lo vea como no leído.
-      break;
+      .map((a) => ({ fileId: a.fileId as string, nombre: a.nombre || "", tipo: a.tipo, recibidoMs: m.elMs })),
+  );
+  let archivos = archivosVigentes(previo.archivos, recibidos, ahora);
+  const historial: MensajeHistorial[] = mensajes
+    .filter((m) => ahora - m.elMs < HISTORIAL_MS)
+    .slice(-HISTORIAL_MAX)
+    .map((m) => ({
+      elMs: m.elMs,
+      de: m.direccion === "entrante" ? "concesionario" : m.enviadoPor?.email === BOT.email ? "asistente" : "aviva",
+      texto: textoParaHistorial(m),
+      nuevo: m.direccion === "entrante" && m.elMs > corte,
+    }));
+
+  const salida = await preguntarAClaude(ctx, historial, archivos, !previo.presentado);
+  if (!salida) {
+    const fallos = previo.fallos + 1;
+    // No se avanza procesadoHastaMs: se reintenta en la siguiente vuelta.
+    if (fallos < MAX_FALLOS) {
+      await guardar({ fallos, archivos }, "fallo_claude");
+      return false;
     }
-    if (r.accion?.tipo === "subir") {
-      await enviarTexto(hilo, cfg, textos.join("\n\n"));
-      textos = [];
-      textos.push(await subir(expedienteId, r.accion, ctx));
-      ctx = await contexto(expedienteId, (await expedientes().doc(expedienteId).get()).data() as Expediente);
-      textos.push(textoMenu(ctx.nombre, false));
-    }
+    await enviarTexto(hilo, cfg, TEXTO_FALLO);
+    await guardar(
+      { fallos: 0, archivos, procesadoHastaMs: hasta, pausadoHastaMs: ahora + PAUSA_PERSONA_MS, pausadoPor: null },
+      "fallo_claude",
+    );
+    return true; // Queda como no leída para que el equipo la vea.
   }
-  if (textos.length) await enviarTexto(hilo, cfg, textos.join("\n\n"));
-  if (leido) await hiloRef(hilo.id).update({ leidoMs: Math.max(Date.now(), hilo.ultimoMs), noLeidos: 0 });
-  await guardar({ paso, procesadoHastaMs: hasta, pausadoHastaMs, pausadoPor: pausadoHastaMs ? null : previo.pausadoPor });
+
+  const decision = revisarSalida(salida, ctx, archivos);
+  if (decision.texto) await enviarTexto(hilo, cfg, decision.texto);
+  const resultados: string[] = [];
+  for (const g of decision.guardar) {
+    resultados.push(await subir(expedienteId, g, ctx));
+    archivos = archivos.filter((a) => !g.archivos.some((x) => x.fileId === a.fileId));
+  }
+  if (resultados.length) await enviarTexto(hilo, cfg, resultados.join("\n\n"));
+  // Si pasó con una persona, se queda como no leída para que el equipo la vea.
+  if (!decision.pasarAPersona) await hiloRef(hilo.id).update({ leidoMs: Math.max(Date.now(), hilo.ultimoMs), noLeidos: 0 });
+  await guardar(
+    {
+      archivos,
+      procesadoHastaMs: hasta,
+      pausadoHastaMs: decision.pasarAPersona ? ahora + PAUSA_PERSONA_MS : 0,
+      pausadoPor: null,
+      presentado: true,
+      fallos: 0,
+    },
+    "contesto",
+  );
   return true;
 }
 
 const nombreSlot = (s: { documento: { nombre: string }; personaNombre?: string | null }) =>
   s.personaNombre ? `${s.documento.nombre} (${s.personaNombre})` : s.documento.nombre;
 
-/** Lo que el bot sabe del expediente: qué se puede mandar y cómo va. */
+/** Lo que el bot sabe del expediente: cómo va y qué se puede mandar. */
 export async function contexto(expedienteId: string, exp: Expediente): Promise<ContextoBot> {
-  const nombre = exp.contacto.nombre.trim().split(/\s+/)[0] ?? "";
-  const enlace = urlFormulario(exp.formToken);
+  const base = {
+    nombre: exp.contacto.nombre.trim().split(/\s+/)[0] ?? "",
+    tienda: nombreTienda(exp),
+    enlace: urlFormulario(exp.formToken),
+  };
   if (!exp.tipoPersona) {
     return {
-      nombre,
-      enlace,
-      tienePersona: false,
+      ...base,
+      tipoPersona: null,
       pendientes: [],
-      estado: `Tu expediente está empezando: todavía no capturas tus datos. Entra a tu enlace para elegir tu tipo de persona y llenar los datos de tu tienda:\n${enlace}`,
+      estado:
+        "Estado: el expediente está empezando; todavía no captura sus datos. Primero tiene que entrar a su enlace para elegir su tipo de persona y llenar los datos de su tienda. Hasta entonces no se sabe qué documentos le tocan y no se pueden recibir por el chat.",
     };
   }
   const [catalogo, docs] = await Promise.all([cargarCatalogo(), cargarDocumentos(expedienteId)]);
   const slots = slotsAplicables(catalogo, exp.tipoPersona, exp.respuestas ?? {});
-  const pendientes = documentosPendientes(exp, slots, docs);
-  return { nombre, enlace, tienePersona: true, pendientes, estado: textoEstado(exp, slots, docs, preguntasFaltantes(catalogo, exp.tipoPersona, exp.respuestas ?? {})) };
+  return {
+    ...base,
+    tipoPersona: NOMBRE_TIPO_PERSONA[exp.tipoPersona],
+    pendientes: documentosPendientes(exp, slots, docs),
+    estado: textoEstado(exp, slots, docs, preguntasFaltantes(catalogo, exp.tipoPersona, exp.respuestas ?? {})),
+  };
 }
 
 type Slot = ReturnType<typeof slotsAplicables>[number];
@@ -239,17 +312,22 @@ export function documentosPendientes(exp: Pick<Expediente, "estado" | "slotsObse
   } else {
     elegidos = [];
   }
-  return elegidos.slice(0, 15).map((s) => ({ slotId: s.slotId, nombre: nombreSlot(s) }));
+  return elegidos.slice(0, 20).map((s) => ({
+    slotId: s.slotId,
+    nombre: nombreSlot(s),
+    ...(s.documento.descripcion ? { descripcion: s.documento.descripcion } : {}),
+    obligatorio: s.aplicabilidad === "obligatorio",
+  }));
 }
 
-/** El estado del expediente en palabras (opción 1), con textos fijos. */
+/** El estado del expediente en palabras, para el asistente: solo hechos del expediente. */
 export function textoEstado(
   exp: Pick<Expediente, "estado" | "slotsObservados" | "comentarioLegal" | "actualizacion">,
   slots: Slot[],
   docs: Map<string, DocumentoSubido>,
   preguntas: string[],
 ): string {
-  const lista = (xs: string[], max = 10) =>
+  const lista = (xs: string[], max = 15) =>
     xs.slice(0, max).map((x) => `• ${x}`).join("\n") + (xs.length > max ? `\n• y ${xs.length - max} más` : "");
   switch (exp.estado) {
     case "invitado":
@@ -257,57 +335,59 @@ export function textoEstado(
       const faltan = slots
         .filter((s) => s.aplicabilidad === "obligatorio" && !docs.has(s.slotId))
         .map(nombreSlot);
-      const conError = slots
-        .filter((s) => (docs.get(s.slotId)?.checks ?? []).some((c) => c.nivel === "error" && c.paraConcesionario))
-        .map(nombreSlot);
-      const partes = ["📋 Tu expediente está *en captura*."];
-      if (faltan.length) partes.push(`Documentos que faltan:\n${lista(faltan)}`);
-      if (conError.length) partes.push(`Documentos con observaciones (vuelve a enviarlos):\n${lista(conError)}`);
-      if (preguntas.length) partes.push(`Datos por capturar en tu enlace:\n${lista(preguntas, 6)}`);
+      const errores = (s: Slot) => (docs.get(s.slotId)?.checks ?? []).filter((c) => c.nivel === "error" && c.paraConcesionario);
+      const conError = slots.filter((s) => errores(s).length).map((s) => `${nombreSlot(s)}: ${errores(s).map((c) => c.mensaje).join(" ")}`);
+      const subidos = slots.filter((s) => docs.has(s.slotId) && !errores(s).length).map(nombreSlot);
+      const partes = ["Estado: en captura. El concesionario está llenando sus datos y subiendo documentos; todavía no lo envía a revisión."];
+      partes.push(faltan.length ? `Documentos obligatorios que faltan:\n${lista(faltan)}` : "Ya subió todos los documentos obligatorios.");
+      if (conError.length) partes.push(`Documentos con observaciones (debe volver a mandarlos):\n${lista(conError)}`);
+      if (subidos.length) partes.push(`Documentos que ya subió sin observaciones:\n${lista(subidos)}`);
+      if (preguntas.length) partes.push(`Datos por capturar en su enlace (no se pueden dar por el chat):\n${lista(preguntas, 8)}`);
       if (!faltan.length && !conError.length && !preguntas.length)
-        partes.push("Ya tienes todo. Entra a tu enlace, acepta las declaraciones y envíalo a revisión.");
+        partes.push("Ya tiene todo: solo falta que entre a su enlace, acepte las declaraciones y lo envíe a revisión.");
+      else partes.push("Cuando tenga todo, debe entrar a su enlace, aceptar las declaraciones y enviarlo a revisión.");
       return partes.join("\n\n");
     }
     case "en_revision":
-      return "🔎 Recibimos tu expediente y Legal lo está revisando. Te avisamos por aquí y por correo en cuanto termine.";
+      return "Estado: en revisión. Legal está revisando el expediente; se le avisará por WhatsApp y por correo cuando termine. No hay nada que deba hacer por ahora.";
     case "observado": {
       const observados = new Set(exp.slotsObservados ?? []);
       const corregir = slots.filter((s) => observados.has(s.slotId) || docs.get(s.slotId)?.estado === "rechazado").map(nombreSlot);
-      const partes = ["✏️ Legal revisó tu expediente y pidió corregir:"];
-      partes.push(corregir.length ? lista(corregir) : "• Revisa los comentarios en tu enlace.");
-      if (exp.comentarioLegal) partes.push(`Comentario de Legal: ${exp.comentarioLegal.slice(0, 500)}`);
-      partes.push("Puedes mandar los documentos con la opción 2 o desde tu enlace.");
+      const partes = ["Estado: devuelto por Legal con correcciones."];
+      partes.push(corregir.length ? `Documentos que debe corregir:\n${lista(corregir)}` : "Las correcciones están en los comentarios de su enlace.");
+      if (exp.comentarioLegal) partes.push(`Comentario de Legal (textual): «${exp.comentarioLegal.slice(0, 800)}»`);
+      partes.push("Después de corregir, debe volver a enviarlo a revisión desde su enlace.");
       return partes.join("\n\n");
     }
     case "aprobado":
-      return "✅ Legal aprobó tu expediente. En breve te llega el convenio para firmar.";
+      return "Estado: aprobado por Legal. El siguiente paso es el convenio: le llegará para firmar.";
     case "contrato_enviado":
-      return "✍️ Tu convenio está listo para firmar: cada firmante recibió su enlace de ZapSign por correo.";
+      return "Estado: convenio enviado para firma. Cada firmante recibió por correo su enlace de ZapSign para firmar.";
     case "contrato_rechazado":
-      return "La firma del convenio no se completó. Una persona del equipo de Aviva te contactará para retomarla.";
+      return "Estado: la firma del convenio no se completó. Una persona del equipo de Aviva lo contactará para retomarla.";
     case "firmado": {
       const abiertos = new Set(exp.actualizacion?.slots ?? []);
       const actualizar = slots.filter((s) => abiertos.has(s.slotId)).map(nombreSlot);
       return actualizar.length
-        ? `🎉 Tu convenio está firmado. Hay documentos por actualizar:\n${lista(actualizar)}\n\nPuedes mandarlos con la opción 2.`
-        : "🎉 Tu convenio está firmado y tu expediente está completo.";
+        ? `Estado: convenio firmado. Hay documentos por actualizar:\n${lista(actualizar)}`
+        : "Estado: convenio firmado y expediente completo.";
     }
     default:
-      return "Tu expediente no está activo. Escribe 4 para hablar con una persona de Aviva.";
+      return "Estado: el expediente no está activo.";
   }
 }
 
 const MIME_GUARDABLE = /^(image\/(jpeg|png)|application\/pdf)$/i;
 
-/** Baja los archivos de HubSpot, los une y los sube al expediente como el formulario. */
-async function subir(expedienteId: string, accion: Extract<AccionBot, { tipo: "subir" }>, ctx: ContextoBot): Promise<string> {
+/** Baja los archivos de HubSpot, los une y los sube al expediente como el formulario. El resultado, con textos fijos. */
+async function subir(expedienteId: string, g: DocumentoAGuardar, ctx: ContextoBot): Promise<string> {
   const exp = (await expedientes().doc(expedienteId).get()).data() as Expediente;
-  const doc = accion.documento;
+  const doc = g.documento;
   if (!editable(exp, doc.slotId) || !ctx.pendientes.some((p) => p.slotId === doc.slotId))
     return `Ya no puedo recibir *${doc.nombre}* por aquí: el expediente cambió. Revisa tu enlace:\n${ctx.enlace}`;
   try {
     const archivos = [];
-    for (const a of accion.archivos) {
+    for (const a of g.archivos) {
       const r = await fetch(await urlArchivo(a.fileId));
       if (!r.ok) throw new Error(`HubSpot respondió ${r.status} al bajar el archivo ${a.fileId}`);
       const mime = (r.headers.get("content-type") ?? "").split(";")[0].trim();
@@ -329,7 +409,7 @@ async function subir(expedienteId: string, accion: Extract<AccionBot, { tipo: "s
     await logActivity({
       expedienteId,
       tipo: "documento_por_whatsapp",
-      mensaje: `${doc.nombre} llegó por WhatsApp (${accion.archivos.length} archivo(s)) y lo guardó el asistente`,
+      mensaje: `${doc.nombre} llegó por WhatsApp (${g.archivos.length} archivo(s)) y lo guardó el asistente`,
       actor: CONCESIONARIO,
     });
     const errores = (final.checks ?? []).filter((c) => c.nivel === "error" && c.paraConcesionario).map((c) => `• ${c.mensaje}`);
@@ -337,8 +417,8 @@ async function subir(expedienteId: string, accion: Extract<AccionBot, { tipo: "s
     if (final.estado === "lectura_manual")
       return `📥 Guardé *${doc.nombre}*. No pude leerlo en automático; Legal lo revisará.`;
     if (errores.length)
-      return [`⚠️ Guardé *${doc.nombre}*, pero encontramos esto:`, errores.join("\n"), "Si puedes, mándalo de nuevo con la opción 2."].join("\n\n");
-    return [`✅ Guardé *${doc.nombre}*.`, ...(avisos.length ? [avisos.join("\n")] : [])].join("\n\n");
+      return [`⚠️ Guardé *${doc.nombre}*, pero encontramos esto:`, errores.join("\n"), "Si puedes, mándalo de nuevo por aquí."].join("\n\n");
+    return [`✅ Guardé *${doc.nombre}* en tu expediente.`, ...(avisos.length ? [avisos.join("\n")] : [])].join("\n\n");
   } catch (err) {
     if (err instanceof ArchivosInvalidosError || err instanceof SlotInvalidoError)
       return `No pude guardar *${doc.nombre}*: ${err.message}`;

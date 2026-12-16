@@ -25,7 +25,7 @@ import {
   subirArchivo,
   urlArchivo,
 } from "../../bandeja/hubspot";
-import { leerEstadoBot, pausarBot } from "../../bandeja/bot";
+import { expedienteAtendido, leerEstadoBot, pausarBot, type MotivoBot } from "../../bandeja/bot";
 import { estadoSync, hiloRef, sincronizarBandeja, sincronizarHilo, type HiloBandeja, type TiendaLigada } from "../../bandeja/sync";
 import {
   cerrarDesde,
@@ -168,12 +168,50 @@ export const adminBandejaHilo = onCall({ ...OPCIONES, timeoutSeconds: 120 }, asy
   };
 });
 
-/** Si el bot de expedientes atiende esta conversación y si está pausado, para el botón de la bandeja. */
+/** Los estados en los que el asistente no atiende. */
+const ESTADOS_EXPEDIENTE: Record<string, string> = {
+  cancelado: "cancelado",
+  firmado: "firmado y sin documentos por actualizar",
+};
+
+/** Lo último que hizo el asistente en la conversación, en palabras. */
+const ULTIMA_REVISION: Record<MotivoBot, string> = {
+  contesto: "contestó",
+  sin_expediente: "no contestó: la conversación no estaba ligada a un expediente",
+  expediente_inactivo: "no contestó: el expediente no estaba en curso",
+  humano: "no contestó: alguien de Aviva había escrito en las últimas 12 horas",
+  pausado: "no contestó: estaba pausado",
+  fallo_claude: "no pudo contestar: falló la llamada a Claude (se reintenta cada minuto; a la tercera falla avisa a la tienda y pasa con una persona)",
+};
+
+/**
+ * El asistente en esta conversación, para la bandeja: si contesta aquí y, si no,
+ * por qué; si está pausado, y qué hizo la última vez.
+ */
 async function vistaBot(threadId: string, hilo: HiloBandeja, cfg: ConfigBandeja) {
-  if (!cfg.botActivo || !hilo.tienda) return null;
   const e = await leerEstadoBot(threadId);
   const pausado = (e?.pausadoHastaMs ?? 0) > Date.now();
-  return { pausado, pausadoPor: pausado ? (e?.pausadoPor ?? null) : null, pausadoHastaMs: pausado ? e!.pausadoHastaMs : null };
+  const ultima = e?.ultimaRevision ? { ms: e.ultimaRevision.ms, texto: ULTIMA_REVISION[e.ultimaRevision.motivo] ?? e.ultimaRevision.motivo } : null;
+  const base = {
+    activo: cfg.botActivo,
+    pausado,
+    pausadoPor: pausado ? (e?.pausadoPor ?? null) : null,
+    pausadoHastaMs: pausado ? e!.pausadoHastaMs! : null,
+    ultimaRevision: ultima,
+  };
+  if (!cfg.botActivo)
+    return { ...base, atiende: false, motivo: "El asistente está apagado: se prende en Configuración → Bandeja de WhatsApp." };
+  const atendido = await expedienteAtendido(hilo);
+  if ("motivo" in atendido)
+    return {
+      ...base,
+      atiende: false,
+      motivo:
+        atendido.motivo === "sin_expediente"
+          ? "El asistente no contesta aquí: la conversación no está ligada a un expediente en curso. Lígala con «Ligar tienda»."
+          : `El asistente no contesta aquí: el expediente está ${ESTADOS_EXPEDIENTE[atendido.estado ?? ""] ?? atendido.estado}.`,
+    };
+  return { ...base, atiende: true, motivo: null };
 }
 
 /** Pausar o reactivar el bot de expedientes en una conversación. */

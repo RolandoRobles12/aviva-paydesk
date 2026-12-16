@@ -145,7 +145,7 @@ export function BandejaConfigPage() {
 
       <Card
         titulo="Asistente de expedientes"
-        descripcion="Un menú de números, sin IA, que contesta a los concesionarios con expediente en curso: estado del expediente, su enlace, recibir documentos por el chat (se leen y revisan igual que en el formulario) y pasar con una persona."
+        descripcion="Contesta con IA (Claude) a los concesionarios con expediente en curso, solo sobre su expediente: cómo va y qué le falta, qué es cada documento, su enlace, recibir documentos por el chat (se leen y revisan igual que en el formulario) y pasar con una persona. Solo usa los datos del expediente: no inventa plazos ni requisitos, y lo que no es del expediente no lo contesta y ofrece pasar con una persona."
       >
         <Switch checked={form.botActivo} onChange={(v) => set("botActivo", v)}>
           Prender el asistente. Solo contesta los mensajes que lleguen después de prenderlo. (La bandeja se revisa cada minuto aunque nadie la tenga abierta, con o sin asistente, para mandar los avisos de expedientes que esperan a que la tienda escriba.)
@@ -153,7 +153,9 @@ export function BandejaConfigPage() {
         <Detalles resumen="Cuándo contesta y cuándo se calla">
           <ul>
             <li>Solo en conversaciones ligadas a un expediente (o a la tienda de un expediente) que no esté cancelado.</li>
-            <li>Se calla 12 horas cuando alguien de Aviva escribe en la conversación desde Paydesk, 24 horas cuando la tienda elige «Hablar con una persona» (o hasta que escriba «menú»), y mientras alguien lo pause desde la conversación.</li>
+            <li>Se calla 12 horas cuando alguien de Aviva escribe en la conversación desde Paydesk, 24 horas cuando la tienda pide hablar con una persona, y mientras alguien lo pause desde la conversación.</li>
+            <li>Ve las fotos y PDF que manda la tienda para saber qué documento es; si no está claro, pregunta antes de guardarlo. El resultado de la lectura se lo dice Paydesk con textos fijos.</li>
+            <li>Cada conversación dice en la bandeja si el asistente contesta ahí y, si no, por qué.</li>
             <li>Lo que contesta queda en la conversación con el nombre «Asistente de Aviva», y lo que guarda en el expediente queda en su bitácora.</li>
           </ul>
         </Detalles>
