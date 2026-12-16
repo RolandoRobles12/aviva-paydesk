@@ -1,9 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { claude, getConfigIA, ID_MODELO, respaldo, type ConfigIA } from "../../ia/config";
 import { mexicoDateIso } from "../lib/mexicoTime";
 import type { DocumentoDef } from "../catalogo/types";
 import { SCHEMAS, type ExtraccionCualquiera } from "./schemas";
+import { esquemaParaApi, restaurar, type EsquemaApi } from "./esquemaApi";
+import type { OcrTipo } from "../catalogo/types";
+
+const esquemas = new Map<OcrTipo, EsquemaApi>();
+/** The schema the API receives for each document type (see esquemaApi.ts), built once. */
+export function esquemaApi(tipo: OcrTipo): EsquemaApi {
+  let e = esquemas.get(tipo);
+  if (!e) esquemas.set(tipo, (e = esquemaParaApi(SCHEMAS[tipo])));
+  return e;
+}
 
 /** Which model reads expedientes and how hard it thinks: chosen in Configuración → IA (ia/config.ts). */
 export type OcrConfig = ConfigIA["expedientes"];
@@ -96,12 +105,13 @@ export async function extraerDocumento(
     .filter(Boolean)
     .join("\n");
 
-  const response = await claude().beta.messages.parse(
+  const api = esquemaApi(def.ocr);
+  const response = await claude().beta.messages.create(
     {
       model: ID_MODELO[modelo],
       max_tokens: 16000,
       ...respaldo(modelo),
-      output_config: { effort, format: betaZodOutputFormat(schema) },
+      output_config: { effort, format: { type: "json_schema", schema: api.schema } },
       system: SISTEMA,
       messages: [{ role: "user", content: [bloque, { type: "text", text: esperado }] }],
     },
@@ -110,10 +120,25 @@ export async function extraerDocumento(
 
   if (response.stop_reason === "refusal")
     throw new LecturaNoDisponibleError("El modelo no pudo analizar el documento.");
-  if (!response.parsed_output) {
-    throw new LecturaNoDisponibleError(
-      `La lectura no devolvió datos (stop_reason: ${response.stop_reason}).`,
-    );
+  const texto = response.content
+    .map((b) => (b.type === "text" ? b.text : ""))
+    .join("")
+    .trim();
+  if (response.stop_reason !== "end_turn" || !texto)
+    throw new LecturaNoDisponibleError(`La lectura no devolvió datos (stop_reason: ${response.stop_reason}).`);
+  let json: unknown;
+  try {
+    json = JSON.parse(texto);
+  } catch {
+    throw new Error(`La lectura no devolvió JSON válido (${texto.length} caracteres).`);
   }
-  return { extraido: response.parsed_output as ExtraccionCualquiera, modelo: response.model };
+  const parsed = schema.safeParse(restaurar(json, api.campos));
+  if (!parsed.success) {
+    const detalle = parsed.error.issues
+      .slice(0, 3)
+      .map((i) => `${i.path.join(".")}: ${i.message}`)
+      .join("; ");
+    throw new Error(`La lectura no tiene la forma esperada (${detalle}).`);
+  }
+  return { extraido: parsed.data as ExtraccionCualquiera, modelo: response.model };
 }
