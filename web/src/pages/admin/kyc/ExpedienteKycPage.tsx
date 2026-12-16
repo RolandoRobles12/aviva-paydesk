@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { adminListConcesionariosCallable } from "../../../lib/firebase";
 import type { AdminConcesionario } from "../../../types/admin";
-import { useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { Badge, Card, Cargando, Notice, PageHeader, Tabs } from "../../../components/admin/ui";
 import { Modal } from "../../../components/Modal";
 import { llamar, mensajeError } from "../../../kyc/api";
@@ -16,34 +16,40 @@ import { ConvenioKyc } from "./ConvenioKyc";
 
 export interface DetalleKyc {
   expediente: Expediente;
+  /** La conversación de WhatsApp del concesionario en la bandeja, si ya hay una. */
+  chat?: { threadId: string; ultimoMs: number } | null;
   documentos: DocumentoSubido[];
   bitacora: EntradaBitacora[];
   catalogo: Catalogo;
 }
 
 /** Un expediente: revisión de documentos, datos capturados, convenio y bitácora. */
-/** Qué salió de la invitación (correo y WhatsApp), en una línea para el aviso de arriba. */
-function resultadoInvitacion(
+/** Qué salió de un aviso al concesionario (correo y WhatsApp), en una línea para el aviso de arriba. */
+function resultadoAvisos(
   inicio: string,
-  r: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null },
+  r: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; whatsappEnEspera?: boolean },
 ): { ok: boolean; texto: string } {
-  const correo = r.correoEnviado ? "La invitación salió por correo" : "El correo no salió";
-  const whatsapp = r.whatsappEnviado ? "se pidió el WhatsApp a HubSpot" : "el WhatsApp no salió";
+  const partes: string[] = [];
+  if (r.correoEnviado !== undefined) partes.push(r.correoEnviado ? "el correo salió" : "el correo no salió");
+  if (r.whatsappEnviado !== undefined)
+    partes.push(r.whatsappEnviado ? "el WhatsApp salió" : r.whatsappEnEspera ? "el WhatsApp está en espera" : "el WhatsApp no salió");
+  const frase = partes.length ? ` ${partes.join(" y ").replace(/^./, (c) => c.toUpperCase())}.` : "";
   const aviso = r.whatsappAviso ? ` ${r.whatsappAviso}` : "";
-  const ok = !!r.correoEnviado && !!r.whatsappEnviado && !r.whatsappAviso;
-  const salida = !r.correoEnviado && !r.whatsappEnviado ? " Copia el enlace y mándaselo al concesionario." : "";
-  return { ok, texto: `${inicio} ${correo} y ${whatsapp}.${aviso}${salida}` };
+  // En espera no es una falla: el correo ya salió y el WhatsApp sale en cuanto la tienda escriba.
+  const ok = r.correoEnviado !== false && (r.whatsappEnviado !== false || !!r.whatsappEnEspera) && (!r.whatsappAviso || !!r.whatsappEnEspera);
+  const salida = r.correoEnviado === false && r.whatsappEnviado === false && !r.whatsappEnEspera ? " Copia el enlace y mándaselo al concesionario." : "";
+  return { ok, texto: `${inicio}${frase}${aviso}${salida}` };
 }
 
 export function ExpedienteKycPage() {
   const { id = "", seccion } = useParams<{ id: string; seccion?: string }>();
   const location = useLocation() as {
-    state?: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; recienCreado?: boolean };
+    state?: { correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; whatsappEnEspera?: boolean; recienCreado?: boolean };
   };
   const [detalle, setDetalle] = useState<DetalleKyc | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(
-    location.state?.recienCreado ? resultadoInvitacion("Expediente creado.", location.state) : null,
+    location.state?.recienCreado ? resultadoAvisos("Expediente creado.", location.state) : null,
   );
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [editar, setEditar] = useState(false);
@@ -66,8 +72,8 @@ export function ExpedienteKycPage() {
       setOcupado(fn);
       setMensaje(null);
       try {
-        const r = await llamar<{ correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; driveError?: string | null }>(fn, datos);
-        if (r?.whatsappEnviado !== undefined) setMensaje(resultadoInvitacion(ok, r));
+        const r = await llamar<{ correoEnviado?: boolean; whatsappEnviado?: boolean; whatsappAviso?: string | null; whatsappEnEspera?: boolean; driveError?: string | null }>(fn, datos);
+        if (r?.whatsappEnviado !== undefined) setMensaje(resultadoAvisos(ok, r));
         else if (r?.correoEnviado === false) setMensaje({ ok: false, texto: `${ok} Pero el correo no salió: revisa la bitácora.` });
         else if (r?.driveError) setMensaje({ ok: false, texto: `${ok} Pero no se pudo guardar en Drive: ${r.driveError}` });
         else setMensaje({ ok: true, texto: ok });
@@ -103,6 +109,15 @@ export function ExpedienteKycPage() {
         }
         acciones={
           <>
+            {detalle.chat ? (
+              <Link className="adm-btn adm-btn--secundario" to={`/admin/bandeja/${detalle.chat.threadId}`}>
+                Abrir chat
+              </Link>
+            ) : (
+              <span className="adm-btn adm-btn--secundario" aria-disabled="true" style={{ opacity: 0.55, cursor: "default" }} title="Aparece cuando el concesionario conteste por WhatsApp (o se le escriba desde la bandeja).">
+                Sin chat todavía
+              </span>
+            )}
             {exp.drive?.carpetaUrl && (
               <a className="adm-btn adm-btn--secundario" href={exp.drive.carpetaUrl} target="_blank" rel="noreferrer">
                 Carpeta en Drive

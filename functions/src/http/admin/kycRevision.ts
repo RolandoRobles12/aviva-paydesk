@@ -10,8 +10,10 @@ import { enviarYRegistrar, urlFormulario } from "../../kyc/correos/notify";
 import { observaciones } from "../../kyc/correos/templates";
 import { driveConfigurado } from "../../kyc/drive";
 import { archivarEnDrive } from "../../kyc/archivo";
+import { avisarPorWhatsapp } from "../../kyc/whatsapp";
 import { reevaluarExpediente, cargarDocumentos } from "../../kyc/expedientes/evaluate";
-import { expedientes, nombreTienda, porId, venceEnDias } from "../../kyc/expedientes/repository";
+import { expedientes, porId, venceEnDias } from "../../kyc/expedientes/repository";
+import { tiendaParaConcesionario } from "../../kyc/expedientes/folio";
 import type { DocumentoSubido } from "../../kyc/expedientes/types";
 
 /**
@@ -20,7 +22,10 @@ import type { DocumentoSubido } from "../../kyc/expedientes/types";
  * Aprobar guarda los documentos en la carpeta de la tienda en Drive y abre el
  * paso del convenio. Cualquier admin.
  */
-const OPCIONES = { region: "us-central1", secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN"] };
+const OPCIONES = {
+  region: "us-central1",
+  secrets: ["GOOGLE_OAUTH_CLIENT_SECRET", "SLACK_BOT_TOKEN", "HUBSPOT_PRIVATE_APP_TOKEN"],
+};
 const RevisarSchema = z.object({
   expedienteId: z.string(),
   slotId: z.string(),
@@ -103,12 +108,13 @@ export const adminKycDevolver = onCall(OPCIONES, async (request) => {
   );
   const correo = await observaciones({
     nombre: exp.contacto.nombre.split(" ")[0],
-    tienda: nombreTienda(exp),
+    tienda: tiendaParaConcesionario(exp),
     url: urlFormulario(exp.formToken),
     items: items.length ? items : ["Revisa y completa tu expediente."],
     comentario: comentario || undefined,
   });
   const enviado = await enviarYRegistrar(expedienteId, "observaciones", correo, exp.contacto.email);
+  const w = await avisarPorWhatsapp(expedienteId, exp, "observaciones", urlFormulario(exp.formToken));
   await logActivity({
     expedienteId,
     tipo: "expediente_devuelto",
@@ -116,7 +122,7 @@ export const adminKycDevolver = onCall(OPCIONES, async (request) => {
     mensaje: `Se devolvió el expediente con ${rechazados.length} documento(s) por corregir${comentario ? `: ${comentario}` : ""}`,
     actor: actorAdmin(user),
   });
-  return { correoEnviado: enviado };
+  return { correoEnviado: enviado, whatsappEnviado: w.enviado, whatsappAviso: w.aviso, whatsappEnEspera: w.enEspera };
 });
 
 export const adminKycAprobar = onCall({ ...OPCIONES, timeoutSeconds: 300 }, async (request) => {

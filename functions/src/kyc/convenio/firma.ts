@@ -8,7 +8,8 @@ import { expedientes, nombreTienda, porId } from "../expedientes/repository";
 import { prefijoArchivo } from "../expedientes/folio";
 import type { DocumentoSubido, Expediente, FirmanteZapSign } from "../expedientes/types";
 import type { Extraccion } from "../ocr/schemas";
-import { enviarYRegistrar } from "../correos/notify";
+import { enviarYRegistrar, urlFormulario } from "../correos/notify";
+import { avisarPorWhatsapp } from "../whatsapp";
 import { firma, firmado } from "../correos/templates";
 import { asegurarCarpetas, driveConfigurado, subirArchivo } from "../drive";
 import { cargarContratoConfig } from "./config";
@@ -194,6 +195,7 @@ export async function sincronizar(
       { nombre: `Convenio Aviva - ${prefijoArchivo(exp)}.pdf`, tipo: "application/pdf", contenido: pdf },
     ];
   await enviarYRegistrar(expedienteId, "firmado", correo, destinatarios);
+  await avisarPorWhatsapp(expedienteId, exp, "firmado", urlFormulario(exp.formToken));
   await notificar({ evento: "kyc_convenio_firmado", expedienteId, tienda: nombreTienda(exp) });
   return "firmado";
 }

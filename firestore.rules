@@ -170,5 +170,9 @@ service cloud.firestore {
     match /paydesk_bandeja_contactos/{contactoId} {
       allow read, write: if false;
     }
+    // El paso del bot de expedientes en cada conversación (bandeja/bot.ts).
+    match /paydesk_bandeja_bot/{threadId} {
+      allow read, write: if false;
+    }
   }
 }

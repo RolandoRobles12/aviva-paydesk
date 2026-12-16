@@ -25,8 +25,10 @@ import {
   subirArchivo,
   urlArchivo,
 } from "../../bandeja/hubspot";
+import { leerEstadoBot, pausarBot } from "../../bandeja/bot";
 import { estadoSync, hiloRef, sincronizarBandeja, sincronizarHilo, type HiloBandeja, type TiendaLigada } from "../../bandeja/sync";
 import {
+  cerrarDesde,
   cierreVentana,
   conFirma,
   MAX_PIE,
@@ -79,7 +81,12 @@ async function hiloExistente(threadId: string): Promise<HiloBandeja> {
 
 /** Lo que la pantalla necesita de un hilo, con la ventana de 24 h ya calculada. */
 function vista(h: HiloBandeja, ahora = Date.now()) {
-  return { ...h, ventanaAbierta: ventanaAbierta(h.ultimoEntranteMs, ahora), cierreVentanaMs: cierreVentana(h.ultimoEntranteMs, ahora) };
+  return {
+    ...h,
+    ventanaAbierta: ventanaAbierta(h.ultimoEntranteMs, ahora),
+    cierreVentanaMs: cierreVentana(h.ultimoEntranteMs, ahora),
+    cerrarDesdeMs: cerrarDesde(h.ultimoEntranteMs, ahora),
+  };
 }
 
 /** Quién manda: un admin de un callable o el dueño del token de una subida. */
@@ -157,7 +164,26 @@ export const adminBandejaHilo = onCall({ ...OPCIONES, timeoutSeconds: 120 }, asy
     urlHubspot: await urlHiloHubspot(threadId),
     plantillaDisponible: !!cfg.propiedadPlantilla,
     syncError,
+    bot: await vistaBot(threadId, hilo, cfg),
   };
+});
+
+/** Si el bot de expedientes atiende esta conversación y si está pausado, para el botón de la bandeja. */
+async function vistaBot(threadId: string, hilo: HiloBandeja, cfg: ConfigBandeja) {
+  if (!cfg.botActivo || !hilo.tienda) return null;
+  const e = await leerEstadoBot(threadId);
+  const pausado = (e?.pausadoHastaMs ?? 0) > Date.now();
+  return { pausado, pausadoPor: pausado ? (e?.pausadoPor ?? null) : null, pausadoHastaMs: pausado ? e!.pausadoHastaMs : null };
+}
+
+/** Pausar o reactivar el bot de expedientes en una conversación. */
+export const adminBandejaBot = onCall(OPCIONES, async (request) => {
+  const caller = assertAdmin(request);
+  const { threadId, pausar } = parse(z.object({ threadId: ThreadId, pausar: z.boolean() }), request.data);
+  const cfg = await leerConfig();
+  const hilo = await hiloExistente(threadId);
+  await pausarBot(threadId, pausar, caller.email ?? caller.uid);
+  return { bot: await vistaBot(threadId, hilo, cfg) };
 });
 
 // --- Responder ---
@@ -371,7 +397,12 @@ export const adminBandejaPlantilla = onCall(OPCIONES, async (request) => {
 export const adminBandejaEstado = onCall(OPCIONES, async (request) => {
   assertAdmin(request);
   const { threadId, estado } = parse(z.object({ threadId: ThreadId, estado: z.enum(["OPEN", "CLOSED"]) }), request.data);
-  await hiloExistente(threadId);
+  const hilo = await hiloExistente(threadId);
+  if (estado === "CLOSED" && cerrarDesde(hilo.ultimoEntranteMs) !== null)
+    throw new HttpsError(
+      "failed-precondition",
+      "La tienda escribió en los últimos 2 días: la conversación se puede cerrar cuando pasen 2 días sin mensajes suyos.",
+    );
   try {
     await cambiarEstadoHilo(threadId, estado);
   } catch (err) {
@@ -476,12 +507,18 @@ const ConfigSchema = z.object({
   propiedadPlantilla: z.string().trim().max(100).regex(/^[a-z0-9_]*$/, "El nombre interno de la propiedad va en minúsculas, sin espacios."),
   firmar: z.boolean(),
   diasIniciales: z.number().int().min(1).max(90),
+  botActivo: z.boolean().default(false),
 });
 
 export const adminBandejaSetConfig = onCall(OPCIONES, async (request) => {
   const caller = assertSuperAdmin(request);
-  const nueva = parse(ConfigSchema, request.data);
+  const datos = parse(ConfigSchema, request.data);
   const antes = await leerConfig();
+  // Al prenderlo se anota desde cuándo: el bot no contesta lo que llegó antes.
+  const nueva = {
+    ...datos,
+    botActivoDesdeMs: datos.botActivo ? (antes.botActivo ? antes.botActivoDesdeMs : Date.now()) : 0,
+  };
   await conBitacora(configRef(), caller.email ?? caller.uid, (ref) => ref.set(nueva));
   // Otra bandeja u otro número: se vuelve a traer desde cero (los últimos `diasIniciales` días).
   if (antes.inboxId !== nueva.inboxId || antes.cuentaCanalId !== nueva.cuentaCanalId || antes.canalId !== nueva.canalId) {

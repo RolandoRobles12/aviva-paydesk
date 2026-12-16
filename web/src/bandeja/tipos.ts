@@ -40,6 +40,8 @@ export interface Hilo {
   plantilla: { solicitadaMs: number; por: string } | null;
   ventanaAbierta: boolean;
   cierreVentanaMs: number | null;
+  /** Desde cuándo se puede cerrar (la tienda lleva 2 días sin escribir), o null si ya se puede. */
+  cerrarDesdeMs: number | null;
 }
 
 export interface RespuestaHilos {
@@ -55,6 +57,8 @@ export interface RespuestaHilo {
   urlHubspot: string | null;
   plantillaDisponible: boolean;
   syncError: string | null;
+  /** El bot de expedientes en esta conversación; null si no la atiende (apagado o sin tienda ligada). */
+  bot?: { pausado: boolean; pausadoPor: string | null; pausadoHastaMs: number | null } | null;
 }
 
 export interface ConfigBandeja {
@@ -65,6 +69,8 @@ export interface ConfigBandeja {
   propiedadPlantilla: string;
   firmar: boolean;
   diasIniciales: number;
+  botActivo: boolean;
+  botActivoDesdeMs?: number;
 }
 
 type Intento<T> = { datos: T | null; error: string | null };

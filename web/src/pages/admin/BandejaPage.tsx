@@ -369,6 +369,7 @@ function Conversacion({
     );
   }
 
+  const sinCerrar = !!hilo.cerrarDesdeMs && hilo.cerrarDesdeMs > Date.now();
   const cierraPronto = hilo.ventanaAbierta && hilo.cierreVentanaMs && hilo.cierreVentanaMs - Date.now() < 3 * 3600 * 1000;
   let anterior: MensajeLocal | null = null;
 
@@ -394,15 +395,44 @@ function Conversacion({
           <button type="button" className="wa-boton-texto" onClick={() => setLigar(true)}>
             {hilo.tienda ? "Cambiar tienda" : "Ligar tienda"}
           </button>
+          {hilo.tienda?.tipo === "expediente" && (
+            <Link className="wa-boton-texto" to={`/admin/expedientes/${hilo.tienda.id}`}>
+              Ver expediente
+            </Link>
+          )}
           {datos?.urlHubspot && (
             <a className="wa-boton-texto" href={datos.urlHubspot} target="_blank" rel="noreferrer">
               Abrir en HubSpot
             </a>
           )}
+          {datos?.bot && (
+            <button
+              type="button"
+              className="wa-boton-texto"
+              disabled={ocupado}
+              title={
+                datos.bot.pausado
+                  ? datos.bot.pausadoPor
+                    ? `Lo pausó ${datos.bot.pausadoPor}.`
+                    : "La tienda pidió hablar con una persona."
+                  : "El asistente contesta con un menú. También se calla 12 horas cuando alguien de Aviva escribe aquí."
+              }
+              onClick={() =>
+                accion("adminBandejaBot", { pausar: !datos.bot!.pausado }, datos.bot!.pausado ? "El asistente vuelve a contestar en esta conversación." : "El asistente ya no contesta en esta conversación.")
+              }
+            >
+              {datos.bot.pausado ? "Reactivar asistente" : "Pausar asistente"}
+            </button>
+          )}
           <button
             type="button"
             className="wa-boton-texto"
-            disabled={ocupado}
+            disabled={ocupado || (hilo.estado === "OPEN" && sinCerrar)}
+            title={
+              hilo.estado === "OPEN" && sinCerrar
+                ? `La tienda escribió en los últimos 2 días. Se puede cerrar en ${duracion(hilo.cerrarDesdeMs! - Date.now())}.`
+                : undefined
+            }
             onClick={() =>
               hilo.estado === "OPEN"
                 ? accion("adminBandejaEstado", { estado: "CLOSED" }, "Conversación cerrada en HubSpot.")

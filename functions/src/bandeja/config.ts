@@ -30,6 +30,13 @@ export interface ConfigBandeja {
   firmar: boolean;
   /** La primera vez, cuántos días hacia atrás se traen conversaciones. */
   diasIniciales: number;
+  /**
+   * El bot de expedientes (bot.ts): contesta con un menú a los concesionarios con
+   * expediente en curso. Apagado, la bandeja no se revisa cada minuto.
+   */
+  botActivo: boolean;
+  /** Desde cuándo está prendido (ms): los mensajes de antes no se contestan. */
+  botActivoDesdeMs: number;
 }
 
 export const CONFIG_DEFECTO: ConfigBandeja = {
@@ -42,10 +49,14 @@ export const CONFIG_DEFECTO: ConfigBandeja = {
   propiedadPlantilla: "paydesk_reabrir_whatsapp",
   firmar: false,
   diasIniciales: 7,
+  botActivo: false,
+  botActivoDesdeMs: 0,
 };
 
 export const COL = {
   hilos: "paydesk_bandeja_hilos",
+  /** El paso del bot de expedientes en cada conversación (aparte: el espejo del hilo se reescribe completo). */
+  bot: "paydesk_bandeja_bot",
   /** Ligas a mano de un contacto de HubSpot con su tienda: valen para todos sus hilos. */
   contactos: "paydesk_bandeja_contactos",
 } as const;
@@ -67,6 +78,8 @@ export async function leerConfig(): Promise<ConfigBandeja> {
     propiedadPlantilla: texto("propiedadPlantilla"),
     firmar: d.firmar === true,
     diasIniciales: Number.isFinite(dias) && dias >= 1 && dias <= 90 ? Math.round(dias) : CONFIG_DEFECTO.diasIniciales,
+    botActivo: d.botActivo === true,
+    botActivoDesdeMs: Number(d.botActivoDesdeMs) || 0,
   };
 }
 

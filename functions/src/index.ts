@@ -145,6 +145,7 @@ export {
   adminBandejaEstado,
   adminBandejaAdjunto,
   adminBandejaLigarTienda,
+  adminBandejaBot,
   adminBandejaGetConfig,
   adminBandejaSetConfig,
 } from "./http/admin/bandeja";
@@ -154,3 +155,4 @@ export { sincronizacionPeriodica } from "./programadas/sincronizacionPeriodica";
 export { recordatorioRevisiones } from "./programadas/recordatorioRevisiones";
 export { revisionDiaria } from "./programadas/revisionDiaria";
 export { limpiarAnalitica } from "./programadas/limpiarAnalitica";
+export { bandejaBot } from "./programadas/bandejaBot";
