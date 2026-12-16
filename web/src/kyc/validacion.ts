@@ -28,8 +28,14 @@ export function errorDeCampo(
     }
     case "curp":
       return isValidCurp(s.toUpperCase().replace(/\s/g, "")) ? null : "La CURP no es válida: revisa los 18 caracteres.";
-    case "clabe":
-      return isValidClabe(s.replace(/\D/g, "")) ? null : "La CLABE no es válida: son 18 dígitos (revisa que no falte ninguno).";
+    case "clabe": {
+      const d = s.replace(/\D/g, "");
+      if (isValidClabe(d)) return null;
+      // En el formulario anterior, 1 de cada 4 escribió el número de cuenta (10 u 11 dígitos).
+      if (d.length >= 10 && d.length <= 12)
+        return "Eso parece el número de cuenta. La CLABE son 18 dígitos: viene en tu estado de cuenta o en la app de tu banco.";
+      return "La CLABE no es válida: son 18 dígitos (revisa que no falte ninguno).";
+    }
     case "numero": {
       const n = Number(s);
       if (!Number.isFinite(n)) return "Escribe un número.";

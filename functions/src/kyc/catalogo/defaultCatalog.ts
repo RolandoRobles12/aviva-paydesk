@@ -393,7 +393,8 @@ export const DEFAULT_CATALOGO: Catalogo = {
       id: "clabe",
       seccion: "banco",
       etiqueta: "CLABE interbancaria",
-      ayuda: "18 dígitos. La cuenta debe estar a nombre de quien firma el convenio.",
+      ayuda:
+        "18 dígitos (no es el número de cuenta). Viene en tu estado de cuenta. La cuenta debe estar a nombre de quien firma el convenio.",
       tipo: "clabe",
       aplica: todos("obligatorio"),
       orden: 1,
