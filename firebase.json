@@ -39,6 +39,9 @@
         "source": "**",
         "destination": "/index.html"
       }
+    ],
+    "predeploy": [
+      "npm --prefix web run build"
     ]
   },
   "emulators": {
