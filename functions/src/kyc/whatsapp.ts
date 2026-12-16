@@ -4,10 +4,10 @@ import { logger } from "firebase-functions/v2";
 import { getHubspotClient } from "../hubspot/client";
 import { COL, faltantes, leerConfig, type ConfigBandeja } from "../bandeja/config";
 import { conversacionDeExpediente, enviarTexto } from "../bandeja/enviar";
-import type { HiloBandeja } from "../bandeja/sync";
+import type { HiloBandeja, TiendaLigada } from "../bandeja/sync";
 import { ventanaAbierta } from "../bandeja/tipos";
 import { normalizarTelefono, partirNombre } from "./expedientes/contacto";
-import { expedientes } from "./expedientes/repository";
+import { expedientes, nombreTienda } from "./expedientes/repository";
 import { EDITABLE_POR_CONCESIONARIO, type Expediente } from "./expedientes/types";
 import { logActivity, SISTEMA } from "./lib/activityLog";
 
@@ -208,8 +208,8 @@ export async function avisarPorWhatsapp(
   }
 }
 
-/** El expediente de una conversación: el ligado, o el de la tienda ya dada de alta. */
-export async function expedienteDeConversacion(hilo: HiloBandeja): Promise<{ id: string; exp: Expediente } | null> {
+/** El expediente al que apunta la liga de la conversación (aunque esté cancelado), o null. */
+async function expedienteLigado(hilo: HiloBandeja): Promise<{ id: string; exp: Expediente } | null> {
   if (!hilo.tienda) return null;
   if (hilo.tienda.tipo === "expediente") {
     const s = await expedientes().doc(hilo.tienda.id).get();
@@ -218,6 +218,75 @@ export async function expedienteDeConversacion(hilo: HiloBandeja): Promise<{ id:
   const q = await expedientes().where("concesionarioId", "==", hilo.tienda.id).limit(5).get();
   const d = q.docs.find((x) => (x.data() as Expediente).estado !== "cancelado");
   return d ? { id: d.id, exp: d.data() as Expediente } : null;
+}
+
+const ultimos10 = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "").slice(-10);
+
+/**
+ * El expediente vigente más reciente del contacto de la conversación: por su contacto
+ * de HubSpot, su correo o su teléfono. Para cuando la liga quedó vieja.
+ */
+export async function expedienteVigenteDelContacto(
+  hilo: Pick<HiloBandeja, "contactoId" | "email" | "telefono">,
+): Promise<{ id: string; exp: Expediente } | null> {
+  const correo = hilo.email?.trim().toLowerCase() || null;
+  const tel = ultimos10(hilo.telefono);
+  if (!hilo.contactoId && !correo && tel.length < 10) return null;
+  const snap = await expedientes().get();
+  const candidatos = snap.docs
+    .map((d) => ({ id: d.id, exp: d.data() as Expediente }))
+    .filter(({ exp }) => {
+      if (exp.estado === "cancelado") return false;
+      return (
+        (!!hilo.contactoId && exp.hubspotContactoId === hilo.contactoId) ||
+        (!!correo && exp.contacto?.email?.trim().toLowerCase() === correo) ||
+        (tel.length === 10 && ultimos10(exp.contacto?.telefono) === tel)
+      );
+    });
+  candidatos.sort((a, b) => (b.exp.creadoEl?.toMillis?.() ?? 0) - (a.exp.creadoEl?.toMillis?.() ?? 0));
+  return candidatos[0] ?? null;
+}
+
+/**
+ * El expediente de una conversación: el ligado, o el de la tienda ya dada de alta.
+ * Si el ligado ya no existe (se borró) o se canceló y el contacto tiene otro vigente
+ * (se le creó uno nuevo), la conversación se liga al nuevo: si no, el asistente se
+ * quedaría callado hasta que alguien la ligue a mano.
+ */
+export async function expedienteDeConversacion(hilo: HiloBandeja): Promise<{ id: string; exp: Expediente } | null> {
+  const ligado = await expedienteLigado(hilo);
+  if (ligado && ligado.exp.estado !== "cancelado") return ligado;
+  // A store already in Paydesk keeps its link: it talks about more than its expediente.
+  if (hilo.tienda?.tipo === "tienda") return ligado;
+  const vigente = await expedienteVigenteDelContacto(hilo);
+  if (!vigente) return ligado;
+  await religar(hilo, vigente).catch((err) => logger.warn(`kyc: no se pudo religar la conversación ${hilo.id}`, err));
+  return vigente;
+}
+
+async function religar(hilo: HiloBandeja, nuevo: { id: string; exp: Expediente }) {
+  const db = getFirestore();
+  const tienda: TiendaLigada = { tipo: "expediente", id: nuevo.id, nombre: nombreTienda(nuevo.exp), manual: false };
+  const hilos = hilo.contactoId
+    ? (await db.collection(COL.hilos).where("contactoId", "==", hilo.contactoId).get()).docs.map((d) => d.ref)
+    : [db.collection(COL.hilos).doc(hilo.id)];
+  const b = db.batch();
+  hilos.forEach((ref) => b.update(ref, { tienda }));
+  // A manual link to the old expediente would bring it back on the next sync.
+  if (hilo.contactoId) {
+    const manual = db.collection(COL.contactos).doc(hilo.contactoId);
+    const m = (await manual.get()).data();
+    if (m?.tienda) b.set(manual, { tienda: { ...tienda, manual: true }, por: "religado automático", el: FieldValue.serverTimestamp() });
+  }
+  await b.commit();
+  await logActivity({
+    expedienteId: nuevo.id,
+    tipo: "whatsapp_religado",
+    nivel: "info",
+    mensaje: `La conversación de WhatsApp estaba ligada a ${hilo.tienda?.tipo === "expediente" ? `otro expediente (${hilo.tienda.id}), que ya no existe o se canceló` : "una liga vieja"}: se ligó a este.`,
+    actor: SISTEMA,
+  });
+  hilo.tienda = tienda;
 }
 
 /**
