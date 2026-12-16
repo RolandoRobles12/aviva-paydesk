@@ -186,7 +186,6 @@ export interface ConfigKyc {
   catalogo: Catalogo;
   catalogoDeFabrica: Catalogo;
   contrato: ContratoConfig;
-  ocr: { modelo: string; effort: "low" | "medium" | "high" };
   reglas: Record<string, "error" | "aviso" | "apagada">;
   correos: {
     overrides: Record<string, { subject?: string; bodyText?: string }>;

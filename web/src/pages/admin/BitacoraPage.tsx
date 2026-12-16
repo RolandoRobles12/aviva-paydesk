@@ -15,6 +15,7 @@ const DOCUMENTOS: Record<string, string> = {
   rollout: "Fecha de arranque",
   vale: "Vigencia de vales",
   ocr: "Verificación de documentos",
+  ia: "IA",
   notificaciones: "Avisos en Slack",
 };
 

@@ -135,9 +135,7 @@ const AUTH: { id: ContratoConfig["authMode"]; label: string }[] = [
 
 export function ConvenioConfigKyc({ config, onGuardado }: Props) {
   const [c, setC] = useState<ContratoConfig>(config.contrato);
-  const [ocr, setOcr] = useState(config.ocr);
   const contrato = useGuardar(onGuardado);
-  const lectura = useGuardar(onGuardado);
   const set = <K extends keyof ContratoConfig>(k: K, v: ContratoConfig[K]) => setC((x) => ({ ...x, [k]: v }));
   const setFirmante = (i: number, campo: "nombre" | "email" | "cargo", v: string) =>
     set(
@@ -214,31 +212,6 @@ export function ConvenioConfigKyc({ config, onGuardado }: Props) {
         onGuardar={() => contrato.guardar("adminKycSetConvenio", { contrato: c }, "Convenio y firmantes guardados.")}
         onDescartar={() => setC(config.contrato)}
       />
-      <Card
-        titulo="Lectura de documentos (Claude)"
-        descripcion="Opus lee mejor escrituras largas y fotos difíciles; Haiku es mucho más barato. Es aparte de la verificación de cotizaciones."
-        pie={
-          <button type="button" className="adm-btn adm-btn--primario" disabled={lectura.guardando} onClick={() => lectura.guardar("adminKycSetOcr", { ocr }, "Lectura guardada.")}>
-            Guardar lectura
-          </button>
-        }
-      >
-        <Field label="Modelo">
-          <select value={ocr.modelo} onChange={(e) => setOcr((x) => ({ ...x, modelo: e.target.value }))}>
-            <option value="claude-opus-5-5">Claude Opus 5.5 (recomendado)</option>
-            <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
-            <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
-          </select>
-        </Field>
-        <Field label="Esfuerzo">
-          <select value={ocr.effort} onChange={(e) => setOcr((x) => ({ ...x, effort: e.target.value as "medium" }))}>
-            <option value="low">Bajo (más rápido)</option>
-            <option value="medium">Medio</option>
-            <option value="high">Alto (más preciso)</option>
-          </select>
-        </Field>
-        {lectura.mensaje && <Notice tono={lectura.mensaje.ok ? "ok" : "error"}>{lectura.mensaje.texto}</Notice>}
-      </Card>
     </>
   );
 }

@@ -200,7 +200,7 @@ async function vistaBot(threadId: string, hilo: HiloBandeja, cfg: ConfigBandeja)
     ultimaRevision: ultima,
   };
   if (!cfg.botActivo)
-    return { ...base, atiende: false, motivo: "El asistente está apagado: se prende en Configuración → Bandeja de WhatsApp." };
+    return { ...base, atiende: false, motivo: "El asistente está apagado: se prende en Configuración → IA." };
   const atendido = await expedienteAtendido(hilo);
   if ("motivo" in atendido)
     return {
@@ -545,18 +545,14 @@ const ConfigSchema = z.object({
   propiedadPlantilla: z.string().trim().max(100).regex(/^[a-z0-9_]*$/, "El nombre interno de la propiedad va en minúsculas, sin espacios."),
   firmar: z.boolean(),
   diasIniciales: z.number().int().min(1).max(90),
-  botActivo: z.boolean().default(false),
 });
 
 export const adminBandejaSetConfig = onCall(OPCIONES, async (request) => {
   const caller = assertSuperAdmin(request);
   const datos = parse(ConfigSchema, request.data);
   const antes = await leerConfig();
-  // Al prenderlo se anota desde cuándo: el bot no contesta lo que llegó antes.
-  const nueva = {
-    ...datos,
-    botActivoDesdeMs: datos.botActivo ? (antes.botActivo ? antes.botActivoDesdeMs : Date.now()) : 0,
-  };
+  // El asistente se prende en Configuración → IA (http/admin/ia.ts): aquí se conserva como está.
+  const nueva = { ...datos, botActivo: antes.botActivo, botActivoDesdeMs: antes.botActivoDesdeMs };
   await conBitacora(configRef(), caller.email ?? caller.uid, (ref) => ref.set(nueva));
   // Otra bandeja u otro número: se vuelve a traer desde cero (los últimos `diasIniciales` días).
   if (antes.inboxId !== nueva.inboxId || antes.cuentaCanalId !== nueva.cuentaCanalId || antes.canalId !== nueva.canalId) {

@@ -9,7 +9,6 @@ import { porAdmin } from "../../kyc/actor";
 import { cargarCatalogo, catalogoRef, validarCatalogo } from "../../kyc/catalogo/catalog";
 import { DEFAULT_CATALOGO } from "../../kyc/catalogo/defaultCatalog";
 import { ContratoConfigSchema, cargarContratoConfig } from "../../kyc/convenio/config";
-import { cargarOcrConfig } from "../../kyc/ocr/extract";
 import { DEFAULTS, type TipoCorreo } from "../../kyc/correos/templates";
 
 /**
@@ -30,10 +29,9 @@ const meta = (por: string) => ({ actualizadoPor: por, actualizadoEn: FieldValue.
 
 export const adminKycGetConfig = onCall(OPCIONES, async (request) => {
   assertAdmin(request);
-  const [catalogo, contrato, ocr, reglas, correos, general] = await Promise.all([
+  const [catalogo, contrato, reglas, correos, general] = await Promise.all([
     cargarCatalogo(),
     cargarContratoConfig(),
-    cargarOcrConfig(),
     configRef(CONFIG.reglas).get(),
     configRef(CONFIG.correos).get(),
     configRef(CONFIG.general).get(),
@@ -45,7 +43,6 @@ export const adminKycGetConfig = onCall(OPCIONES, async (request) => {
     catalogo,
     catalogoDeFabrica: DEFAULT_CATALOGO,
     contrato,
-    ocr,
     reglas: reglas.data()?.overrides ?? {},
     correos: { overrides: textos, defaults: DEFAULTS },
     general: {
@@ -76,20 +73,6 @@ export const adminKycSetConvenio = onCall(OPCIONES, async (request) => {
   const admin = assertSuperAdmin(request);
   const cfg = parse(ContratoConfigSchema, (request.data as { contrato?: unknown })?.contrato);
   await conBitacora(configRef(CONFIG.convenio), porAdmin(admin), (ref) =>
-    ref.set({ ...cfg, ...meta(porAdmin(admin)) }),
-  );
-  return { ok: true };
-});
-
-const MODELOS_OCR = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
-
-export const adminKycSetOcr = onCall(OPCIONES, async (request) => {
-  const admin = assertSuperAdmin(request);
-  const cfg = parse(
-    z.object({ modelo: z.enum(MODELOS_OCR), effort: z.enum(["low", "medium", "high"]) }),
-    (request.data as { ocr?: unknown })?.ocr,
-  );
-  await conBitacora(configRef(CONFIG.ocr), porAdmin(admin), (ref) =>
     ref.set({ ...cfg, ...meta(porAdmin(admin)) }),
   );
   return { ok: true };

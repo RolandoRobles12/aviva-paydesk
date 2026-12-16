@@ -63,7 +63,7 @@ function problemasDelSistema(e: EstadoSistema): Problema[] {
     p.push({
       texto: "La verificación de documentos está apagada: todo se acepta sin revisar.",
       accion: "Revisar",
-      to: "/admin/ocr",
+      to: "/admin/ia",
     });
   }
   const syncViejo =

@@ -34,7 +34,7 @@ export {
 export { adminGetFieldLabels, adminSetFieldLabels } from "./http/admin/fieldLabels";
 export { adminGetEtapas, adminSetEtapas } from "./http/admin/etapas";
 export { adminGetDisposicion, adminSetDisposicion } from "./http/admin/disposicion";
-export { adminGetOcr, adminSetOcr, adminProbarOcr } from "./http/admin/ocr";
+export { adminIaGetConfig, adminIaSetConfig, adminIaProbar } from "./http/admin/ia";
 export { adminListRevisiones, adminResolverRevision } from "./http/admin/revisiones";
 export { adminMigrarLigasArchivos } from "./http/admin/migrarLigas";
 export { adminEstadoSistema } from "./http/admin/estado";
@@ -128,7 +128,6 @@ export {
   adminKycGetConfig,
   adminKycSetCatalogo,
   adminKycSetConvenio,
-  adminKycSetOcr,
   adminKycSetReglas,
   adminKycSetCorreos,
   adminKycSetGeneral,

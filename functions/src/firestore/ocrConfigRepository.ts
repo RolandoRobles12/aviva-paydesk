@@ -1,6 +1,7 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { conBitacora } from "./bitacoraConfig";
 import { TTL_CONFIG_MS } from "./configCache";
+import { getConfigIA, type ModeloIA } from "../ia/config";
 
 const COLLECTION = "paydesk_config";
 const DOC_ID = "ocr";
@@ -14,12 +15,8 @@ const DOC_ID = "ocr";
  */
 export type ModoOcr = "automatico" | "apagado";
 
-/**
- * Qué modelo de Claude lee los documentos. Sonnet es el de uso normal;
- * Haiku es la alternativa más barata y rápida, por si Sonnet da problemas
- * en producción. Se cambia desde el panel, sin desplegar.
- */
-export type ModeloOcr = "sonnet" | "haiku";
+/** Qué modelo de Claude lee los documentos: se elige en Configuración → IA (ia/config.ts). */
+export type ModeloOcr = ModeloIA;
 
 export interface OcrConfig {
   modo: ModoOcr;
@@ -39,33 +36,30 @@ export function esModoOcr(v: unknown): v is ModoOcr {
   return v === "automatico" || v === "apagado";
 }
 
-export function esModeloOcr(v: unknown): v is ModeloOcr {
-  return v === "sonnet" || v === "haiku";
-}
-
 export async function getOcrConfig(): Promise<OcrConfig> {
   if (cached && Date.now() < cacheExpira) return cached;
   return getOcrConfigFresh();
 }
 
 export async function getOcrConfigFresh(): Promise<OcrConfig> {
-  const snap = await ocrDoc().get();
+  const [snap, ia] = await Promise.all([ocrDoc().get(), getConfigIA()]);
   const data = snap.exists ? snap.data() : undefined;
   const config: OcrConfig = {
     // "observar" y "bloquear" son modos de una versión anterior: los dos
     // pasan a automático, que es lo que se pidió desde el principio.
     modo: data?.modo === "apagado" ? "apagado" : OCR_CONFIG_DEFAULT.modo,
-    modelo: esModeloOcr(data?.modelo) ? data.modelo : OCR_CONFIG_DEFAULT.modelo,
+    modelo: ia.verificacion.modelo,
   };
   cached = config;
   cacheExpira = Date.now() + TTL_CONFIG_MS;
   return config;
 }
 
-export async function setOcrConfig(config: OcrConfig, actualizadoPor: string): Promise<void> {
+/** El interruptor de la verificación (el modelo se guarda en Configuración → IA). */
+export async function setModoOcr(modo: ModoOcr, actualizadoPor: string): Promise<void> {
   await conBitacora(ocrDoc(), actualizadoPor, (ref) =>
     ref.set(
-      { ...config, actualizadoPor, actualizadoEn: FieldValue.serverTimestamp() },
+      { modo, actualizadoPor, actualizadoEn: FieldValue.serverTimestamp() },
       { merge: true },
     ),
   );

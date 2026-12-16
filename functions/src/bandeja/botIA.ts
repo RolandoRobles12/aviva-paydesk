@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { logger } from "firebase-functions/v2";
-import { KYC } from "../kyc/config";
+import { claude, getConfigIA, ID_MODELO, respaldo } from "../ia/config";
 import { urlArchivo } from "./hubspot";
 import {
   SalidaBot,
@@ -16,20 +16,15 @@ import {
  * La llamada a Claude del asistente de expedientes (las reglas están en
  * botReglas.ts). Salida estructurada: el texto para el concesionario, qué
  * archivos guardar como qué documento y si pasa con una persona. Las fotos y
- * PDF sin guardar van adjuntos para que Claude reconozca qué documento es.
+ * PDF sin guardar van adjuntos para que Claude reconozca qué documento es. El
+ * modelo se elige en Configuración → IA.
  */
-const MODELO = "claude-opus-5-5";
+const TIEMPO_LIMITE_MS = 120_000;
 
 /** Límites para adjuntar un archivo a la petición (si no, Claude solo ve su nombre). */
 const MAX_IMAGEN = 3.5 * 1024 * 1024;
 const MAX_PDF = 15 * 1024 * 1024;
 const IMAGEN = /^image\/(jpeg|png|gif|webp)$/i;
-
-let client: Anthropic | null = null;
-function anthropic(): Anthropic {
-  client ??= new Anthropic({ apiKey: KYC.anthropicApiKey, timeout: 120_000, maxRetries: 2 });
-  return client;
-}
 
 type Bloque = Anthropic.Beta.BetaContentBlockParam;
 
@@ -73,8 +68,9 @@ export async function preguntarAClaude(
     contenido.push({ type: "text", text: `Archivo ${i + 1}:` }, b);
   });
   contenido.push({ type: "text", text: textoTurno(ctx, historial, archivos, bloques.map(Boolean), primero) });
+  const { modelo } = (await getConfigIA()).asistente;
   const peticion = {
-    model: MODELO,
+    model: ID_MODELO[modelo],
     max_tokens: 16000,
     output_config: { effort: "medium" as const, format: betaZodOutputFormat(SalidaBot) },
     system: SISTEMA,
@@ -83,12 +79,12 @@ export async function preguntarAClaude(
   try {
     let r;
     try {
-      // Si los filtros de seguridad rechazan la petición, la API la reintenta con otro modelo.
-      r = await anthropic().beta.messages.parse({ ...peticion, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+      r = await claude().beta.messages.parse({ ...peticion, ...respaldo(modelo) }, { timeout: TIEMPO_LIMITE_MS });
     } catch (err) {
-      if (!(err instanceof Anthropic.BadRequestError)) throw err;
+      // Por si la API no acepta el respaldo de modelo junto con la salida estructurada.
+      if (!(err instanceof Anthropic.BadRequestError) || modelo !== "sonnet") throw err;
       logger.warn("bot: la API rechazó la petición con respaldo de modelo; se repite sin él", err);
-      r = await anthropic().beta.messages.parse(peticion);
+      r = await claude().beta.messages.parse(peticion, { timeout: TIEMPO_LIMITE_MS });
     }
     if (r.stop_reason === "refusal") {
       logger.warn(`bot: Claude no quiso contestar (${r.stop_details?.category ?? "sin categoría"})`);

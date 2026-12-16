@@ -1,24 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { CONFIG, KYC } from "../config";
-import { configRef } from "../lib/db";
+import { claude, getConfigIA, ID_MODELO, respaldo, type ConfigIA } from "../../ia/config";
 import { mexicoDateIso } from "../lib/mexicoTime";
 import type { DocumentoDef } from "../catalogo/types";
 import { SCHEMAS, type ExtraccionCualquiera } from "./schemas";
 
-/** OCR settings an admin can change in Configuración (config/ocr). */
-export interface OcrConfig {
-  modelo: string;
-  effort: "low" | "medium" | "high";
-}
-export const OCR_DEFAULT: OcrConfig = { modelo: "claude-opus-5-5", effort: "medium" };
-/** Models with a server-side refusal fallback (see the API docs on refusals). */
-const CON_FALLBACK = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"]);
+/** Which model reads expedientes and how hard it thinks: chosen in Configuración → IA (ia/config.ts). */
+export type OcrConfig = ConfigIA["expedientes"];
 
 export async function cargarOcrConfig(): Promise<OcrConfig> {
-  const snap = await configRef(CONFIG.ocr).get();
-  const data = snap.exists ? (snap.data() as Partial<OcrConfig>) : {};
-  return { ...OCR_DEFAULT, ...data };
+  return (await getConfigIA()).expedientes;
 }
 
 /** The file cannot be read for an expected reason (format, size, refusal): it goes to Legal for a manual review. */
@@ -32,12 +23,8 @@ export const MAX_IMAGEN_BYTES = 3.7 * 1024 * 1024;
 export const MAX_PDF_BYTES = 22 * 1024 * 1024;
 const IMAGENES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
-let client: Anthropic | null = null;
-function anthropic(): Anthropic {
-  // Long legal deeds can take a while: 4 minutes per attempt and one retry fits the 9-minute trigger.
-  client ??= new Anthropic({ apiKey: KYC.anthropicApiKey, timeout: 240_000, maxRetries: 1 });
-  return client;
-}
+/** Long legal deeds can take a while: 4 minutes per attempt and one retry fits the 9-minute trigger. */
+const TIEMPO_LIMITE_MS = 240_000;
 
 function bloqueArchivo(
   buffer: Buffer,
@@ -106,16 +93,17 @@ export async function extraerDocumento(
     .filter(Boolean)
     .join("\n");
 
-  const response = await anthropic().beta.messages.parse({
-    model: modelo,
-    max_tokens: 16000,
-    ...(CON_FALLBACK.has(modelo)
-      ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
-      : {}),
-    output_config: { effort, format: betaZodOutputFormat(schema) },
-    system: SISTEMA,
-    messages: [{ role: "user", content: [bloque, { type: "text", text: esperado }] }],
-  });
+  const response = await claude().beta.messages.parse(
+    {
+      model: ID_MODELO[modelo],
+      max_tokens: 16000,
+      ...respaldo(modelo),
+      output_config: { effort, format: betaZodOutputFormat(schema) },
+      system: SISTEMA,
+      messages: [{ role: "user", content: [bloque, { type: "text", text: esperado }] }],
+    },
+    { timeout: TIEMPO_LIMITE_MS },
+  );
 
   if (response.stop_reason === "refusal")
     throw new LecturaNoDisponibleError("El modelo no pudo analizar el documento.");

@@ -34,7 +34,7 @@ import { BitacoraPage } from "./pages/admin/BitacoraPage";
 import { EstadoPage } from "./pages/admin/EstadoPage";
 import { NotificacionesPage } from "./pages/admin/NotificacionesPage";
 import { CorreoPage } from "./pages/admin/CorreoPage";
-import { OcrPage } from "./pages/admin/OcrPage";
+import { IaPage } from "./pages/admin/IaPage";
 import { EtapasPage } from "./pages/admin/EtapasPage";
 import { EtapaFechasPage } from "./pages/admin/EtapaFechasPage";
 import { AdminsPage } from "./pages/admin/AdminsPage";
@@ -169,7 +169,8 @@ export function App() {
         <Route path="bandeja/:threadId?" element={<BandejaPage />} />
 
         {/* Configuración: solo super admins */}
-        <Route path="ocr" element={soloSuper(<OcrPage />)} />
+        <Route path="ia" element={soloSuper(<IaPage />)} />
+        <Route path="ocr" element={<Navigate to="/admin/ia" replace />} />
         <Route path="notificaciones" element={soloSuper(<NotificacionesPage />)} />
         <Route path="correo" element={soloSuper(<CorreoPage />)} />
         <Route path="etapas" element={soloSuper(<EtapasPage />)} />
