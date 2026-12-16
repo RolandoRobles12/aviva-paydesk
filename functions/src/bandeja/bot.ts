@@ -7,7 +7,8 @@ import { urlFormulario } from "../kyc/correos/notify";
 import { cargarDocumentos } from "../kyc/expedientes/evaluate";
 import { nombreTienda } from "../kyc/expedientes/folio";
 import { editable, expedientes } from "../kyc/expedientes/repository";
-import type { DocumentoSubido, Expediente } from "../kyc/expedientes/types";
+import { EDITABLE_POR_CONCESIONARIO, type DocumentoSubido, type Expediente } from "../kyc/expedientes/types";
+import { fechaLarga, mexicoDateIso } from "../kyc/lib/mexicoTime";
 import { CONCESIONARIO, logActivity } from "../kyc/lib/activityLog";
 import { procesarSubida, SlotInvalidoError } from "../kyc/subida";
 import { ArchivosInvalidosError, unirArchivos } from "../http/unirArchivos";
@@ -284,8 +285,31 @@ export async function contexto(expedienteId: string, exp: Expediente): Promise<C
     ...base,
     tipoPersona: NOMBRE_TIPO_PERSONA[exp.tipoPersona],
     pendientes: documentosPendientes(exp, slots, docs),
-    estado: textoEstado(exp, slots, docs, preguntasFaltantes(catalogo, exp.tipoPersona, exp.respuestas ?? {})),
+    estado: [textoEstado(exp, slots, docs, preguntasFaltantes(catalogo, exp.tipoPersona, exp.respuestas ?? {})), textoPlazos(exp)]
+      .filter(Boolean)
+      .join("\n\n"),
   };
+}
+
+/**
+ * Las fechas que la tienda pregunta: hasta cuándo sirve su enlace (lo que el correo de
+ * invitación llama «fecha límite») y los documentos que vencen antes de la firma.
+ */
+export function textoPlazos(exp: Pick<Expediente, "estado" | "tokenVenceEl" | "vencimientos">): string {
+  const partes: string[] = [];
+  if (EDITABLE_POR_CONCESIONARIO.includes(exp.estado) && exp.tokenVenceEl) {
+    partes.push(
+      `Fecha límite para capturar y enviar el expediente (su enlace vence ese día): ${fechaLarga(mexicoDateIso(exp.tokenVenceEl.toDate()))}. Si no le alcanza, una persona del equipo de Aviva puede darle un enlace nuevo.`,
+    );
+  }
+  if (exp.estado !== "firmado" && exp.vencimientos?.length) {
+    partes.push(
+      `Documentos que vencen antes de firmar el convenio (debe mandar una versión reciente):\n${exp.vencimientos
+        .map((v) => `• ${v.documento}: vence el ${fechaLarga(v.venceEl)}`)
+        .join("\n")}`,
+    );
+  }
+  return partes.join("\n\n");
 }
 
 type Slot = ReturnType<typeof slotsAplicables>[number];

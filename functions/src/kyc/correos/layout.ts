@@ -127,7 +127,9 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
   const year = new Date().getFullYear();
   // A PNG (email clients don't show SVG) of the same lockup as the app bar: the white
   // Aviva wordmark and "Paydesk" on the brand green. Built from web/public/aviva-logo.svg.
-  const logo = `${env.payDeskBaseUrl}/aviva-paydesk-logo.png`;
+  // ?v=: Gmail caches each image URL through its proxy, broken fetches included; bump
+  // it when the file changes. The file is served by Hosting: deploy it with the web.
+  const logo = `${env.payDeskBaseUrl}/aviva-paydesk-logo.png?v=2`;
   const greeting =
     parts.greetingName === undefined
       ? ""

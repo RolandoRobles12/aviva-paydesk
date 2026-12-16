@@ -73,6 +73,13 @@ export interface Expediente {
   declaraciones?: { veracidad: boolean; privacidad: boolean; aceptadoEl: Timestamp } | null;
   checks: Check[];
   resumen: Resumen;
+  /**
+   * Valid or not, in one field (see validacion() in evaluate.ts): everything uploaded
+   * and captured, no errors, nothing rejected, being read or waiting for Legal.
+   */
+  valido?: boolean;
+  /** Why it is not valid, in words (empty when it is). */
+  motivosInvalido?: string[];
   comentarioConcesionario?: string;
   comentarioLegal?: string;
   /** Documents Legal sent back the last time: the store can replace them while observado. */

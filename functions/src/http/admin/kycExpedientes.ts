@@ -155,6 +155,8 @@ export const adminKycCrear = onCall(OPCIONES, async (request) => {
       avisos: 0,
       enProceso: 0,
     },
+    valido: false,
+    motivosInvalido: ["El concesionario todavía no captura sus datos ni sube sus documentos."],
     creadoPor: porAdmin(user),
     creadoEl: FieldValue.serverTimestamp(),
     actualizadoEl: FieldValue.serverTimestamp(),
@@ -390,6 +392,7 @@ export const adminKycListar = onCall(OPCIONES, async (request) => {
         contacto: e.contacto,
         nombre: String(e.respuestas?.razon_social || e.respuestas?.nombre_titular || ""),
         resumen: e.resumen,
+        valido: e.valido ?? null,
         actualizadoEl: e.actualizadoEl,
       });
     }),
