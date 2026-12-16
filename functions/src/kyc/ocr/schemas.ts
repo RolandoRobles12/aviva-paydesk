@@ -17,6 +17,7 @@ export const TIPOS_DETECTADOS = [
   "estado_cuenta_bancario",
   "carta_bancaria",
   "acta_constitutiva",
+  "acta_asamblea",
   "poder_notarial",
   "estructura_accionaria",
   "declaracion_propietarios_reales",
@@ -61,11 +62,18 @@ const Inscripcion = z
   .nullable();
 
 const Escritura = {
-  numeroEscritura: nullableStr("Número de la escritura o instrumento público"),
-  fechaEscritura: fecha("Fecha de la escritura"),
+  numeroEscritura: nullableStr("Número de la escritura o instrumento público, en dígitos aunque venga con letra"),
+  fechaEscritura: fecha(
+    "Fecha en que se firmó (otorgó) el instrumento; no la de autorización definitiva, la de expedición del testimonio ni la de inscripción",
+  ),
   notario: nullableStr("Nombre del notario o corredor público, con su título (Lic.)"),
-  numeroNotaria: nullableStr("Número de la notaría o correduría"),
+  numeroNotaria: nullableStr("Número de la notaría o correduría, en dígitos aunque venga con letra"),
   lugarNotaria: nullableStr("Ciudad y estado de la notaría"),
+  paginasFaltantes: z
+    .array(z.string())
+    .describe(
+      'Páginas o fojas que faltan: saltos en la numeración ("Pág. 8") o menos páginas de las que el testimonio dice tener. Vacío si está completo o no se puede saber.',
+    ),
 };
 
 export const SCHEMAS = {
@@ -136,16 +144,29 @@ export const SCHEMAS = {
   }),
   acta_constitutiva: z.object({
     ...base,
-    razonSocial: nullableStr("Denominación o razón social, con el tipo de sociedad"),
+    razonSocial: nullableStr("Denominación o razón social vigente según este documento, con el tipo de sociedad"),
     tipoSociedad: nullableStr("S.A. de C.V., S. de R.L. de C.V., etc."),
     nacionalidad: nullableStr('Nacionalidad de la sociedad si el acta la declara ("mexicana"); null si no lo dice'),
     ...Escritura,
+    constitucion: z
+      .object({
+        numeroEscritura: nullableStr("Número de la escritura constitutiva, en dígitos"),
+        fechaEscritura: fecha("Fecha de la escritura constitutiva"),
+      })
+      .nullable()
+      .describe("Solo en un acta de asamblea: los datos de la escritura constitutiva que cita en sus antecedentes. null en un acta constitutiva."),
     inscripcionRegistro: Inscripcion,
     socios: z
       .array(z.object({ nombre: z.string(), porcentaje: z.number().nullable() }))
-      .describe("Socios o accionistas y su porcentaje si se puede calcular"),
-    administracion: z.enum(["administrador_unico", "consejo", "no_identificado"]),
-    administradores: z.array(z.object({ nombre: z.string(), cargo: z.string().nullable() })),
+      .describe(
+        "Socios o accionistas con su porcentaje, calculado con sus acciones, partes sociales o aportación sobre el total. Solo los socios: no incluyas a quien firma como apoderado de un socio.",
+      ),
+    administracion: z.enum(["administrador_unico", "consejo", "gerentes", "no_identificado"]).describe(
+      "Quién administra: administrador único, consejo de administración o gerente(s) (común en S. de R.L.)",
+    ),
+    administradores: z
+      .array(z.object({ nombre: z.string(), cargo: z.string().nullable() }))
+      .describe("Administrador único, consejeros, gerentes y comisario nombrados, con su cargo"),
     apoderados: z
       .array(
         z.object({
@@ -154,7 +175,15 @@ export const SCHEMAS = {
           ejercicio: z.enum(["individual", "mancomunado", "no_especificado"]),
         }),
       )
-      .describe("Personas a las que el acta otorga poderes"),
+      .describe(
+        "Personas con facultades para representar a la sociedad: apoderados y también el administrador único, gerentes o consejeros con facultades, aunque se las den remitiendo a otra cláusula (\"las mismas facultades que el Administrador Único\")",
+      ),
+    objetoIncluyeMateriales: z
+      .boolean()
+      .nullable()
+      .describe(
+        "true si el objeto social incluye expresamente comprar, vender o comercializar materiales para la construcción, ferretería o similares; false si el objeto no lo incluye; null si el documento no trae el objeto social",
+      ),
   }),
   poder: z.object({
     ...base,
@@ -210,9 +239,10 @@ export const TIPOS_ESPERADOS: Record<OcrTipo, TipoDetectado[]> = {
   opinion_cumplimiento: ["opinion_cumplimiento"],
   comprobante_domicilio: ["comprobante_domicilio"],
   comprobante_bancario: ["estado_cuenta_bancario", "carta_bancaria"],
-  acta_constitutiva: ["acta_constitutiva"],
-  poder: ["poder_notarial", "acta_constitutiva"],
-  estructura_accionaria: ["estructura_accionaria", "acta_constitutiva"],
+  // Una asamblea protocolizada también es un acta: las reglas avisan si no es la constitutiva.
+  acta_constitutiva: ["acta_constitutiva", "acta_asamblea"],
+  poder: ["poder_notarial", "acta_constitutiva", "acta_asamblea"],
+  estructura_accionaria: ["estructura_accionaria", "acta_constitutiva", "acta_asamblea"],
   declaracion_propietarios: ["declaracion_propietarios_reales"],
   organigrama: ["organigrama"],
   licencia_funcionamiento: ["licencia_funcionamiento"],
@@ -229,6 +259,7 @@ export const NOMBRE_TIPO_DETECTADO: Record<TipoDetectado, string> = {
   estado_cuenta_bancario: "un estado de cuenta",
   carta_bancaria: "una carta bancaria",
   acta_constitutiva: "un acta constitutiva",
+  acta_asamblea: "un acta de asamblea",
   poder_notarial: "un poder notarial",
   estructura_accionaria: "una estructura accionaria",
   declaracion_propietarios_reales: "una declaración de propietarios reales",

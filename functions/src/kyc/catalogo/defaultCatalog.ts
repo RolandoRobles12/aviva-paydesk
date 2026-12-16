@@ -458,7 +458,8 @@ export const DEFAULT_CATALOGO: Catalogo = {
       id: "acta_constitutiva",
       seccion: "societaria",
       nombre: "Acta constitutiva inscrita en el Registro Público",
-      descripcion: "Con los datos de inscripción (folio mercantil). Incluye las modificaciones si las hay.",
+      descripcion:
+        "El testimonio completo, con todas sus páginas y la boleta de inscripción en el Registro Público. Si una asamblea cambió la razón social, los socios o los poderes, agrégala al mismo PDF.",
       ocr: "acta_constitutiva",
       aplica: soloPM("obligatorio"),
       orden: 1,

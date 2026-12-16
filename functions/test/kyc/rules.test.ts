@@ -147,6 +147,52 @@ describe("document rules", () => {
     expect(giro(constancia([]))).toMatchObject({ nivel: "aviso" });
   });
 
+  it("acta: avisa si es una asamblea, si faltan páginas o si el objeto no cubre materiales", () => {
+    const acta = (extra: Record<string, unknown>) =>
+      evaluarDocumento(
+        def("acta_constitutiva"),
+        {
+          ...base,
+          tipoDetectado: "acta_constitutiva",
+          razonSocial: "Corrugados del Centro, S.A. de C.V.",
+          tipoSociedad: "S.A. de C.V.",
+          nacionalidad: "mexicana",
+          numeroEscritura: "20141",
+          fechaEscritura: "1995-02-01",
+          notario: "Lic. Alfredo Castillo Colmenares",
+          numeroNotaria: "25",
+          lugarNotaria: "Oaxaca de Juárez, Oaxaca",
+          paginasFaltantes: [],
+          constitucion: null,
+          inscripcionRegistro: { folioMercantil: null, fechaInscripcion: "1997-07-15", lugar: "Santa Cruz Huatulco", datosAdicionales: "Registro 25 del Libro de la Sección de Comercio" },
+          socios: [],
+          administracion: "administrador_unico",
+          administradores: [],
+          apoderados: [],
+          objetoIncluyeMateriales: true,
+          ...extra,
+        } as unknown as ExtraccionCualquiera,
+        { tipoPersona: "PM", respuestas: r, hoy },
+      );
+    const completa = acta({});
+    expect(nivel(completa, "es_asamblea")).toBeUndefined();
+    expect(nivel(completa, "paginas_faltantes")).toBeUndefined();
+    expect(nivel(completa, "objeto_social")).toBeUndefined();
+    // Una escritura vieja sin folio electrónico, con libro y sección, sí cuenta como inscrita.
+    expect(nivel(completa, "inscripcion_rpp")).toBeUndefined();
+
+    const asamblea = acta({ tipoDetectado: "acta_asamblea" });
+    expect(asamblea.find((c) => c.id === "es_asamblea")).toMatchObject({ nivel: "aviso", paraConcesionario: true });
+
+    const incompleta = acta({ paginasFaltantes: ["Pág. 8"] });
+    expect(incompleta.find((c) => c.id === "paginas_faltantes")).toMatchObject({ nivel: "aviso", paraConcesionario: true });
+    expect(incompleta.find((c) => c.id === "paginas_faltantes")?.mensaje).toContain("Pág. 8");
+
+    const objeto = acta({ objetoIncluyeMateriales: false }).find((c) => c.id === "objeto_social");
+    expect(objeto).toMatchObject({ nivel: "aviso" });
+    expect(objeto?.paraConcesionario).toBeFalsy();
+  });
+
   it("illegible document asks for a new one", () => {
     const c = evaluarDocumento(
       def("constancia_fiscal"),

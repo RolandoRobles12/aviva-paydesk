@@ -75,6 +75,12 @@ const banco: Lector = (x) => {
   const c = clabe(x, "PF");
   return (typeof c === "string" ? bancoDeClabe(c).nombre : null) ?? str(x.banco);
 };
+/** La fecha de la escritura constitutiva; si se subió una asamblea, la que cita en sus antecedentes. */
+const fechaConstitucion: Lector = (x, tipo) => {
+  if (x.tipoDetectado !== "acta_asamblea") return fecha("fechaEscritura")(x, tipo);
+  const c = x.constitucion && typeof x.constitucion === "object" ? (x.constitucion as Extraido) : {};
+  return fecha("fechaEscritura")(c, tipo);
+};
 /** Todas las actividades económicas de la Constancia, con su porcentaje, en palabras del SAT. */
 const giro: Lector = (x) => textoGiro(actividadesDe(x));
 /**
@@ -137,7 +143,7 @@ export const FUENTES: Record<string, { documento: string; prioridad: number; lee
     { documento: "acta_constitutiva", prioridad: 2, leer: campo("razonSocial") },
     { documento: "opinion_cumplimiento", prioridad: 1, leer: campo("nombreORazonSocial") },
   ],
-  fecha_constitucion: [{ documento: "acta_constitutiva", prioridad: 3, leer: fecha("fechaEscritura") }],
+  fecha_constitucion: [{ documento: "acta_constitutiva", prioridad: 3, leer: fechaConstitucion }],
   giro: [{ documento: "constancia_fiscal", prioridad: 3, leer: giro }],
   nacionalidad: [
     { documento: "ine_titular", prioridad: 3, leer: nacionalidadTitular },

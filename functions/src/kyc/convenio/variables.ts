@@ -134,12 +134,16 @@ export function calcularVariables(f: FuentesContrato): Record<VariableId, string
   const firmantes = firmantesConcesionario(f.tipoPersona, r);
   const nombres = listaEnEspanol(firmantes.map((x) => x.nombre));
 
+  // Si lo que se subió como acta es una asamblea, su escritura no es la de constitución:
+  // el apartado se deja vacío para que Legal lo capture (es obligatorio antes de enviar).
+  const esAsamblea = f.acta?.tipoDetectado === "acta_asamblea";
   let constitucion = "No aplica (persona física).";
   if (esPM) {
     const a = f.acta;
-    constitucion = a
-      ? [escritura(a), inscripcion(a.inscripcionRegistro)].filter(Boolean).map(conPunto).join(" ")
-      : "";
+    constitucion =
+      a && !esAsamblea
+        ? [escritura(a), inscripcion(a.inscripcionRegistro)].filter(Boolean).map(conPunto).join(" ")
+        : "";
   }
 
   let poder = "No aplica: el Concesionario comparece por su propio derecho.";
@@ -156,7 +160,9 @@ export function calcularVariables(f: FuentesContrato): Record<VariableId, string
       firmantes.every((x) => f.acta?.apoderados.some((a) => nombresCoinciden(a.nombre, x.nombre)))
     ) {
       poder =
-        "Las facultades del representante constan en la escritura constitutiva señalada en el Apartado 3.";
+        esAsamblea && f.acta
+          ? conPunto(`Las facultades del representante constan en la ${escritura(f.acta)}, que protocoliza un acta de asamblea`)
+          : "Las facultades del representante constan en la escritura constitutiva señalada en el Apartado 3.";
     } else {
       poder = "";
     }

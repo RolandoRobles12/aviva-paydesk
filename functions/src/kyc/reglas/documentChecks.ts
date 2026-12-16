@@ -67,6 +67,17 @@ export function evaluarDocumento(
   const rfcCapturado = compactUpper(r.rfc);
   const empresa = ctx.tipoPersona === "PM";
 
+  /** Un escaneo incompleto: el concesionario lo puede volver a subir completo. */
+  const revisarPaginas = (faltan: string[] | undefined, etiqueta: string) => {
+    if (faltan?.length)
+      checks.push(
+        aviso(
+          "paginas_faltantes",
+          `Parece que faltan páginas ${etiqueta} (${faltan.join(", ")}). Sube el documento completo, con todas sus páginas.`,
+          true,
+        ),
+      );
+  };
   const revisarVigenciaMeses = (fecha: unknown, etiqueta: string) => {
     if (!def.vigenciaMeses) return;
     const a = antiguedad(fecha, def.vigenciaMeses, hoy);
@@ -256,6 +267,14 @@ export function evaluarDocumento(
     }
     case "acta_constitutiva": {
       const x = ex as Extraccion<"acta_constitutiva">;
+      if (x.tipoDetectado === "acta_asamblea" && def.id === "acta_constitutiva")
+        checks.push(
+          aviso(
+            "es_asamblea",
+            "Esto es un acta de asamblea, no el acta constitutiva. Sube el acta constitutiva y, en el mismo PDF, las asambleas que la modificaron.",
+            true,
+          ),
+        );
       if (titular) revisarNombre(x.razonSocial, titular, "el acta", "aviso");
       const faltan = [
         !x.numeroEscritura && "número de escritura",
@@ -286,6 +305,14 @@ export function evaluarDocumento(
           ),
         );
       }
+      if (x.objetoIncluyeMateriales === false)
+        checks.push(
+          aviso(
+            "objeto_social",
+            "El objeto social no menciona la venta de materiales para la construcción: revisa que la sociedad pueda celebrar el convenio.",
+          ),
+        );
+      revisarPaginas(x.paginasFaltantes, "del acta");
       checks.push(
         ...revisarRepresentantesEnApoderados(
           x.apoderados.map((a) => a.nombre),
@@ -298,6 +325,7 @@ export function evaluarDocumento(
     }
     case "poder": {
       const x = ex as Extraccion<"poder">;
+      revisarPaginas(x.paginasFaltantes, "del poder");
       checks.push(
         ...revisarRepresentantesEnApoderados(
           x.apoderados.map((a) => a.nombre),

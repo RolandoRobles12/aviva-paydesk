@@ -17,10 +17,11 @@ export class LecturaNoDisponibleError extends Error {}
 
 /**
  * Size limits on the raw file, with room for base64 (~4/3): the API takes images up to
- * 5 MB and requests up to 32 MB. A bigger file is not sent; Legal reviews it by hand.
+ * 5 MB and requests up to 128 MB. A PDF can be as big as an upload (30 MB, see
+ * http/kyc/subirDocumento.ts): scanned deeds of 40+ pages weigh 20 MB or more.
  */
 export const MAX_IMAGEN_BYTES = 3.7 * 1024 * 1024;
-export const MAX_PDF_BYTES = 22 * 1024 * 1024;
+export const MAX_PDF_BYTES = 30 * 1024 * 1024;
 const IMAGENES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
 /** Long legal deeds can take a while: 4 minutes per attempt and one retry fits the 9-minute trigger. */
@@ -34,7 +35,7 @@ function bloqueArchivo(
   const mime = mimeType.toLowerCase();
   if (mime === "application/pdf" || nombre.toLowerCase().endsWith(".pdf")) {
     if (buffer.length > MAX_PDF_BYTES)
-      throw new LecturaNoDisponibleError("El PDF pesa más de 22 MB; Legal lo revisará a mano.");
+      throw new LecturaNoDisponibleError("El PDF pesa más de 30 MB; Legal lo revisará a mano.");
     return {
       type: "document",
       source: { type: "base64", media_type: "application/pdf", data: buffer.toString("base64") },
@@ -65,7 +66,9 @@ Reglas:
 - Reporta únicamente lo que ves. Si un dato no aparece o no se puede leer, usa null o una lista vacía. No lo deduzcas ni lo completes.
 - Fechas en formato YYYY-MM-DD. Los documentos mexicanos escriben día/mes/año y a veces la fecha con letra ("ocho de octubre de dos mil veinte").
 - Nombres de personas y empresas como aparecen impresos, en mayúsculas si así vienen. RFC, CURP y CLABE sin espacios ni guiones.
-- En escrituras (actas, poderes), los datos de la escritura son los del instrumento notarial: número, fecha, notario, número de notaría y ciudad. La inscripción en el Registro Público suele estar en una boleta o sello al final.
+- En escrituras (actas, poderes), los datos de la escritura son los del instrumento notarial: número, fecha, notario, número de notaría y ciudad. Los números escritos con letra ("veinte mil ciento cuarenta y uno", "Notario Público Número Veinticinco") van en dígitos. La inscripción en el Registro Público suele estar en una boleta o sello al final; en escrituras antiguas no hay folio mercantil electrónico sino libro, sección y número de registro (van en datosAdicionales).
+- Un acta constitutiva crea la sociedad. Una escritura que protocoliza una asamblea de una sociedad que ya existe (cambio de denominación, de estatutos, de socios, otorgamiento de poderes) es acta_asamblea, aunque el archivo diga "acta constitutiva". Si el archivo trae la constitutiva y después asambleas que la modificaron, es acta_constitutiva: los datos de la escritura son los de la constitutiva, y la razón social, los socios, los administradores y los apoderados son los vigentes según la asamblea más reciente.
+- Las escrituras escaneadas pueden venir giradas, de cabeza o con sellos encima: léelas igual. Los anexos (permiso de la SRE, inscripción en el RFC, identificaciones) no cambian el tipo del documento.
 - Facultades: true solo si el texto las otorga expresamente, false si las excluye, null si no se menciona.
 - tipoDetectado describe lo que el documento es realmente, aunque no sea lo que se esperaba.
 - senalesAlteracion: solo indicios concretos (tipografías que no coinciden en datos clave, recortes o parches visibles, captura de un documento editable). No incluyas defectos normales de una foto o un escaneo.`;

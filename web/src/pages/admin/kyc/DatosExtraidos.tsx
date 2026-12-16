@@ -15,7 +15,9 @@ const ETIQUETAS: Record<string, string> = {
   actosDominio: "Actos de dominio", titulosCredito: "Títulos de crédito", otorgarPoderes: "Otorgar poderes", poderdante: "Poderdante",
   limitaciones: "Limitaciones", fecha: "Fecha", firmante: "Firmante", tieneFirma: "Tiene firma", nivelesDebajoDirector: "Niveles debajo del Director",
   puestos: "Puestos", numero: "Número", descripcion: "Descripción", nombres: "Nombres", fechas: "Fechas", nombre: "Nombre",
-  senalesAlteracion: "Señales de alteración", observaciones: "Observaciones",
+  senalesAlteracion: "Señales de alteración", observaciones: "Observaciones", nacionalidad: "Nacionalidad", municipio: "Municipio",
+  entidadFederativa: "Estado", actividadesEconomicas: "Actividades económicas", actividad: "Actividad",
+  paginasFaltantes: "Páginas faltantes", constitucion: "Escritura constitutiva que cita", objetoIncluyeMateriales: "El objeto incluye materiales para la construcción",
 };
 
 function valor(v: unknown): ReactNode {

@@ -108,6 +108,13 @@ describe("autollenado con documentos", () => {
     );
   });
 
+  it("la fecha de constitución no se toma de una asamblea, sino de la constitutiva que cita", () => {
+    const pm = (extraido: Record<string, unknown>) => aplicar("acta_constitutiva", extraido, {}, {}, "PM").respuestas.fecha_constitucion;
+    expect(pm({ tipoDetectado: "acta_constitutiva", fechaEscritura: "1995-02-01" })).toBe("1995-02-01");
+    expect(pm({ tipoDetectado: "acta_asamblea", fechaEscritura: "2012-07-18", constitucion: { fechaEscritura: "2007-01-01" } })).toBe("2007-01-01");
+    expect(pm({ tipoDetectado: "acta_asamblea", fechaEscritura: "2012-07-18", constitucion: null })).toBeUndefined();
+  });
+
   it("la nacionalidad sale de la INE, el pasaporte o el acta; si no es clara, no se llena", () => {
     expect(aplicar("ine_titular", { tipoDetectado: "ine" }).respuestas.nacionalidad).toBe("Mexicana");
     expect(aplicar("ine_titular", { tipoDetectado: "pasaporte", nacionalidad: "MEXICANA" }).respuestas.nacionalidad).toBe("Mexicana");

@@ -50,6 +50,9 @@ const acta = {
   notario: "Lic. Ignacio Arizpe Dávila",
   numeroNotaria: "3",
   lugarNotaria: "Sabinas, Coahuila",
+  paginasFaltantes: [],
+  constitucion: null,
+  objetoIncluyeMateriales: true,
   inscripcionRegistro: {
     folioMercantil: null,
     fechaInscripcion: "1981-03-19",
@@ -72,6 +75,7 @@ const poder = {
   notario: "Lic. Ramón Pope Rodríguez",
   numeroNotaria: "2",
   lugarNotaria: "Piedras Negras, Coah.",
+  paginasFaltantes: [],
   poderdante: "CORRUGADOS DEL CENTRO",
   apoderados: [{ nombre: "MONICA HEATH GARZA" }, { nombre: "GERARDO ARIZPE CARDENAS" }],
   facultades: {
@@ -112,6 +116,43 @@ describe("contract variables", () => {
     expect(v.FECHA_ALTA).toBe("08/10/2026");
     expect(v.CARACTER_REPRESENTANTE).toBe("X");
     expect(v.LUGAR_FIRMA).toBe("Piedras Negras, Coahuila");
+  });
+
+  it("una asamblea subida como acta no se cita como la constitución", () => {
+    const asamblea = {
+      ...acta,
+      tipoDetectado: "acta_asamblea" as const,
+      numeroEscritura: "3428",
+      fechaEscritura: "2012-07-18",
+      notario: "Lic. Jorge Gerardo Gutiérrez Ortiz Monasterio",
+      numeroNotaria: "1",
+      lugarNotaria: "Tequila, Jalisco",
+      constitucion: { numeroEscritura: "1", fechaEscritura: "1981-01-01" },
+      apoderados: [
+        {
+          nombre: "MONICA HEATH GARZA",
+          facultades: { pleitosCobranzas: true, actosAdministracion: true, actosDominio: null, titulosCredito: null, otorgarPoderes: null },
+          ejercicio: "individual" as const,
+        },
+      ],
+    };
+    const r = {
+      ...respuestasPM,
+      representantes: [{ nombre: "Mónica Heath Garza", cargo: "Apoderada", email: "m@ejemplo.com", telefono: "5512345678" }],
+    };
+    const v = calcularVariables({
+      tipoPersona: "PM",
+      respuestas: r,
+      numeroTienda: "0487",
+      acta: asamblea,
+      lugarFirmaDefault: "Ciudad de México",
+      hoy: "2026-10-08",
+    });
+    // Vacío: Legal lo captura (es obligatorio antes de mandar a firma).
+    expect(v.DATOS_CONSTITUCION).toBe("");
+    expect(v.DATOS_PODER).toBe(
+      "Las facultades del representante constan en la Escritura Pública No. 3428, de fecha 18 de julio de 2012, otorgada ante la fe del Lic. Jorge Gerardo Gutiérrez Ortiz Monasterio, Notario Público No. 1 de Tequila, Jalisco, que protocoliza un acta de asamblea.",
+    );
   });
 
   it("persona física signs for herself", () => {
