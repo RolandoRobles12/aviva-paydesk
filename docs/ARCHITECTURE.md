@@ -479,6 +479,14 @@ Cada regla es `error` (rojo, se le muestra al concesionario para que corrija) o 
 
 ### Legal revisa y aprueba
 
+**Cómo leer un expediente en Firestore.** Cada campo responde una pregunta distinta:
+- `estado` es la etapa del proceso: `invitado` → `en_captura` → `en_revision` → `observado` / `aprobado` → `contrato_enviado` → `firmado` (o `contrato_rechazado`, `cancelado`).
+- `valido` (true/false) dice si hoy pasa todo. Es true cuando están todos los documentos obligatorios y todos los datos, no hay errores de las reglas y ningún documento está rechazado, en lectura o esperando revisión manual. Los avisos no lo invalidan, porque son para que Legal los vea. Un documento que Legal aprobó ya no cuenta sus errores.
+- `motivosInvalido` lista, en palabras, por qué no es válido.
+- `resumen` trae los conteos y el `semaforo`: rojo si hay errores o rechazos, amarillo si falta algo o hay avisos, verde si está todo.
+
+`reevaluarExpediente` recalcula `valido` en cada cambio; los expedientes anteriores lo reciben en la primera vuelta de `kycDiario`.
+
 `/admin/expedientes` (cualquier admin) muestra el semáforo de cada expediente. En el detalle se ve cada documento con lo que se leyó y lo que dijeron las reglas; se aprueba o rechaza con un motivo que el concesionario lee. "Devolver" le manda un correo con lo que hay que corregir y solo le deja reemplazar eso. Al aprobar, los documentos se guardan en la carpeta de la tienda en Drive (`KYC_DRIVE_CARPETA_RAIZ`, una carpeta por tienda con `KYC/` y `Convenio/`); la cuenta de servicio de las funciones necesita acceso de editor a esa carpeta. La carpeta se llama «Tequila» mientras la tienda no tiene folio y «0046 Tequila» con folio; una vez creada se reutiliza por su id y, al asignar el folio, se renombra (nunca se crea otra). Los archivos ya guardados conservan su nombre; los que se guarden después llevan el folio.
 
 ### Convenio en ZapSign

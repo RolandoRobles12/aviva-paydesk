@@ -54,6 +54,8 @@ export const kycDiario = onSchedule(
     const abiertos = await db.collection(COL.expedientes).where("estado", "in", ABIERTOS).get();
     for (const d of abiertos.docs) {
       const exp = d.data() as Expediente;
+      // Expedientes from before `valido` existed get it on their first morning.
+      if (exp.valido === undefined) await reevaluarExpediente(d.id, catalogo);
       const vencimientos = vencimientosHasta((await cargarDocumentos(d.id)).values(), defs, limite);
       const claves = clavesDeAviso(vencimientos, hoy);
       if (JSON.stringify(vencimientos) !== JSON.stringify(exp.vencimientos ?? []))
@@ -125,6 +127,7 @@ export const kycDiario = onSchedule(
     const firmados = await db.collection(COL.expedientes).where("estado", "==", "firmado").get();
     for (const d of firmados.docs) {
       const exp = d.data() as Expediente & { avisoVencimientoEl?: Timestamp };
+      if (exp.valido === undefined) await reevaluarExpediente(d.id, catalogo);
       const vencimientos = vencimientosHasta((await cargarDocumentos(d.id)).values(), defs, limite);
       await d.ref.update({ vencimientos });
       const yaAvisado = exp.avisoVencimientoEl && Date.now() - exp.avisoVencimientoEl.toMillis() < 7 * 864e5;
