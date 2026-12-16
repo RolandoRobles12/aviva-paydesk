@@ -18,7 +18,23 @@ export async function cargarCatalogo(): Promise<Catalogo> {
     console.error("[catalogo] el catálogo guardado no es válido; se usa el de fábrica", parsed.error.message);
     return DEFAULT_CATALOGO;
   }
-  return parsed.data;
+  return conAyudaDeFabrica(parsed.data);
+}
+
+/**
+ * A catalog saved before a built-in document had "how to get it" steps gets the
+ * factory ones, so Legal does not have to restore the whole catalog. Steps Legal
+ * cleared stay cleared (they are saved as an empty list, not left out).
+ */
+export function conAyudaDeFabrica(cat: Catalogo): Catalogo {
+  const fabrica = new Map(DEFAULT_CATALOGO.documentos.map((d) => [d.id, d]));
+  return {
+    ...cat,
+    documentos: cat.documentos.map((d) => {
+      const f = fabrica.get(d.id);
+      return d.sistema && d.comoObtener === undefined && f?.comoObtener ? { ...d, comoObtener: f.comoObtener } : d;
+    }),
+  };
 }
 
 /**

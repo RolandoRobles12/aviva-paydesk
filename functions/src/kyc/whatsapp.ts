@@ -8,7 +8,7 @@ import type { HiloBandeja } from "../bandeja/sync";
 import { ventanaAbierta } from "../bandeja/tipos";
 import { normalizarTelefono, partirNombre } from "./expedientes/contacto";
 import { expedientes } from "./expedientes/repository";
-import type { Expediente } from "./expedientes/types";
+import { EDITABLE_POR_CONCESIONARIO, type Expediente } from "./expedientes/types";
 import { logActivity, SISTEMA } from "./lib/activityLog";
 
 /**
@@ -40,13 +40,21 @@ export const PROPIEDADES_WHATSAPP_KYC = {
   invitacion: "paydesk_kyc_invitacion",
 } as const;
 
-export type AvisoWhatsappKyc = "invitacion" | "recordatorio" | "observaciones" | "convenio" | "firmado" | "por_vencer";
+export type AvisoWhatsappKyc =
+  | "invitacion"
+  | "recordatorio"
+  | "observaciones"
+  | "vence_antes_de_firmar"
+  | "convenio"
+  | "firmado"
+  | "por_vencer";
 
 /** En qué estados del expediente sigue teniendo sentido cada aviso (uno en espera que ya no aplica no se manda). */
 const VIGENTE: Record<AvisoWhatsappKyc, (e: Pick<Expediente, "estado" | "actualizacion">) => boolean> = {
   invitacion: (e) => e.estado === "invitado" || e.estado === "en_captura",
   recordatorio: (e) => e.estado === "invitado" || e.estado === "en_captura",
   observaciones: (e) => e.estado === "observado",
+  vence_antes_de_firmar: (e) => EDITABLE_POR_CONCESIONARIO.includes(e.estado),
   convenio: (e) => e.estado === "contrato_enviado",
   firmado: (e) => e.estado === "firmado",
   por_vencer: (e) => e.estado === "firmado" && !!e.actualizacion?.slots?.length,
@@ -75,6 +83,8 @@ export function textoAviso(aviso: AvisoWhatsappKyc, nombre: string, enlace: stri
       return `${hola}, tu expediente con Aviva sigue pendiente. Lo puedes completar aquí:\n${enlace}`;
     case "observaciones":
       return `${hola}, Legal revisó tu expediente y hay documentos por corregir. Revísalos aquí:\n${enlace}`;
+    case "vence_antes_de_firmar":
+      return `${hola}, hay documentos de tu expediente que vencen antes de que firmemos el convenio. Sube una versión reciente aquí (en cada documento del SAT vienen los pasos para descargarlo):\n${enlace}`;
     case "convenio":
       return `${hola}, tu convenio con Aviva está listo para firmar ✍️ Fírmalo aquí:\n${enlace}\nCada firmante recibe también su enlace por correo.`;
     case "firmado":

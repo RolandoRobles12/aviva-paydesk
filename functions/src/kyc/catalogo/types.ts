@@ -107,6 +107,25 @@ export const DocumentoDefSchema = z.object({
   filtroPersona: z.object({ campo: z.string(), minimo: z.number() }).optional(),
   /** The document must be at most this many months old (by its issue date). */
   vigenciaMeses: z.number().int().positive().optional(),
+  /**
+   * How to get the document, shown to the store as numbered steps with a button to
+   * the issuer's page (the SAT, for the opinion and the CSF). Empty steps hide it.
+   */
+  comoObtener: z
+    .object({
+      // Blank lines from the admin's textarea are dropped.
+      pasos: z
+        .array(z.string().max(400))
+        .max(12)
+        .transform((a) => a.map((p) => p.trim()).filter(Boolean)),
+      enlace: z
+        .string()
+        .url()
+        .refine((u) => u.startsWith("https://"), "El enlace debe empezar con https://")
+        .optional(),
+      textoEnlace: z.string().max(60).optional(),
+    })
+    .optional(),
   orden: z.number(),
   activo: z.boolean(),
   sistema: z.boolean().optional(),

@@ -8,7 +8,7 @@ import {
   type Extraccion,
   type ExtraccionCualquiera,
 } from "../ocr/schemas";
-import { antiguedad, finDeVigencia } from "./dates";
+import { antiguedad, DIAS_POR_VENCER, finDeVigencia, sumarDias, venceEl } from "./dates";
 import { bancoCoincide } from "./banks";
 import { actividadesDe, esDeConstruccion } from "./giro";
 import { comparables, nombresCoinciden } from "./names";
@@ -99,7 +99,19 @@ export function evaluarDocumento(
       checks.push(
         aviso("fecha_futura", `La fecha de ${etiqueta} (${fechaCorta(a.fecha)}) es posterior a hoy.`),
       );
-    else checks.push(ok("antiguedad", `Fecha de ${etiqueta}: ${fechaCorta(a.fecha)} (vigente).`, true));
+    else {
+      checks.push(ok("antiguedad", `Fecha de ${etiqueta}: ${fechaCorta(a.fecha)} (vigente).`, true));
+      // Still valid, but it will lapse while the expediente is reviewed and signed.
+      const vence = venceEl(a.fecha!, def.vigenciaMeses);
+      if (vence <= sumarDias(hoy, DIAS_POR_VENCER))
+        checks.push(
+          aviso(
+            "por_vencer",
+            `${capital(etiqueta)} vence el ${fechaCorta(vence)}. Si el convenio no se firma antes de esa fecha, tendrás que subir una versión más reciente; si ya puedes, súbela de una vez.`,
+            true,
+          ),
+        );
+    }
   };
 
   const revisarRfc = (rfcLeido: string | null, etiqueta: string) => {
@@ -210,7 +222,9 @@ export function evaluarDocumento(
         checks.push(
           error(
             "opinion_positiva",
-            `La opinión de cumplimiento es ${x.sentido.replace("_", " ")}. Necesitamos una opinión positiva: regulariza tu situación en el SAT y descarga una nueva.`,
+            x.sentido === "no_inscrito"
+              ? "La opinión dice que el RFC no está inscrito en el SAT. Revisa que hayas entrado con el RFC correcto: necesitamos una opinión positiva."
+              : "La opinión de cumplimiento salió negativa. El mismo PDF dice qué obligación está pendiente: regularízala en el SAT y descarga una opinión nueva (los pasos están en «Cómo descargar este documento»).",
           ),
         );
       revisarVigenciaMeses(x.fechaEmision, "la opinión");

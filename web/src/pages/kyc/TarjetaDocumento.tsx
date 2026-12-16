@@ -67,6 +67,21 @@ export function TarjetaDocumento({
           <h3>{titulo}</h3>
           {slot.documento.descripcion && <p className="kyc-texto-suave">{slot.documento.descripcion}</p>}
           {llena && <p className="kyc-doc__llena">Con él llenamos: {llena}.</p>}
+          {!!slot.documento.comoObtener?.pasos.length && (
+            <details className="kyc-doc__como" open={errores.length > 0}>
+              <summary>Cómo descargar este documento</summary>
+              <ol>
+                {slot.documento.comoObtener.pasos.map((p, i) => (
+                  <li key={i}>{p}</li>
+                ))}
+              </ol>
+              {slot.documento.comoObtener.enlace?.startsWith("https://") && (
+                <a className="kyc-btn kyc-btn--chico kyc-btn--secundario" href={slot.documento.comoObtener.enlace} target="_blank" rel="noopener noreferrer">
+                  {slot.documento.comoObtener.textoEnlace || "Abrir la página"} ↗
+                </a>
+              )}
+            </details>
+          )}
         </div>
         <span className={`kyc-etiqueta${slot.aplicabilidad === "obligatorio" ? " kyc-etiqueta--obligatorio" : ""}`}>
           {slot.aplicabilidad === "obligatorio" ? "Obligatorio" : "Opcional"}

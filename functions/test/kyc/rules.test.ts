@@ -50,6 +50,26 @@ describe("document rules", () => {
     expect(nivel(mal, "rfc_coincide")).toBe("error");
   });
 
+  it("opinión: warns before it lapses and says what to do when it is negative", () => {
+    const op = (sentido: string, fechaEmision: string) =>
+      evaluarDocumento(
+        def("opinion_cumplimiento"),
+        { ...base, tipoDetectado: "opinion_cumplimiento", rfc: "CCE810101GX4", nombreORazonSocial: null, sentido, fechaEmision, folio: null } as ExtraccionCualquiera,
+        { tipoPersona: "PM", respuestas: r, hoy },
+      );
+    // Issued 2026-08-30: valid through 2026-11-30, six days from "hoy".
+    const pronto = op("positiva", "2026-08-30");
+    expect(nivel(pronto, "antiguedad")).toBe("ok");
+    const aviso = pronto.find((c) => c.id === "por_vencer");
+    expect(aviso?.nivel).toBe("aviso");
+    expect(aviso?.paraConcesionario).toBe(true);
+    expect(aviso?.mensaje).toContain("30/11/2026");
+    expect(nivel(op("positiva", "2026-10-01"), "por_vencer")).toBeUndefined();
+    const negativa = op("negativa", "2026-11-01").find((c) => c.id === "opinion_positiva");
+    expect(negativa?.mensaje).toContain("Cómo descargar este documento");
+    expect(op("no_inscrito", "2026-11-01").find((c) => c.id === "opinion_positiva")?.mensaje).toContain("no está inscrito");
+  });
+
   it("wrong document type stops the other rules", () => {
     const c = evaluarDocumento(
       def("opinion_cumplimiento"),

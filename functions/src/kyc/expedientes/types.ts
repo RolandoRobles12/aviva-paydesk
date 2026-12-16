@@ -93,7 +93,9 @@ export interface Expediente {
   };
   /** Documents to renew after signing (expired SAT opinion, ID…), set by the daily check. */
   actualizacion?: { slots: string[]; abiertaEl: Timestamp } | null;
-  vencimientos?: Array<{ slotId: string; documento: string; venceEl: string }>;
+  vencimientos?: Array<{ slotId: string; documentoId?: string; documento: string; venceEl: string }>;
+  /** Expiry notices already sent while the expediente was open (see expedientes/vigencias.ts). */
+  avisosVigencia?: string[];
   drive?: { carpetaId: string; carpetaUrl: string; kycId?: string; convenioId?: string };
   creadoPor: string;
   creadoEl: Timestamp;

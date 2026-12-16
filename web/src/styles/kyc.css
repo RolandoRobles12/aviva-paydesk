@@ -188,6 +188,22 @@
   color: var(--verde-musgo);
   margin: 0;
 }
+.kyc-doc__como {
+  margin-top: 0.5rem;
+  font-size: 0.88rem;
+}
+.kyc-doc__como summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--verde-accion);
+}
+.kyc-doc__como ol {
+  margin: 0.5rem 0 0.75rem;
+  padding-left: 1.25rem;
+}
+.kyc-doc__como li + li {
+  margin-top: 0.3rem;
+}
 .kyc-opcional {
   font-weight: 500;
   color: color-mix(in srgb, var(--negro-off) 60%, transparent);

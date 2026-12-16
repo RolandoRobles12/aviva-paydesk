@@ -218,6 +218,7 @@ export function FormularioKyc({ config, onGuardado }: { config: ConfigKyc; onGua
                           }
                         />
                       </Field>
+                      {kind === "d" && <ComoObtenerEditor doc={it as DocumentoDef} onChange={(comoObtener) => setDoc(it.id, { comoObtener })} />}
                     </div>
                   </div>
                 );
@@ -390,5 +391,22 @@ function NuevoElemento({ tipo, onClose, onCrear }: { tipo: "pregunta" | "documen
         </footer>
       </form>
     </Modal>
+  );
+}
+
+/** Los pasos para conseguir un documento (p. ej. del portal del SAT) y el botón a la página. */
+function ComoObtenerEditor({ doc, onChange }: { doc: DocumentoDef; onChange: (c: NonNullable<DocumentoDef["comoObtener"]>) => void }) {
+  const c = doc.comoObtener ?? { pasos: [] };
+  const idPasos = `como-${doc.id}`;
+  const idEnlace = `enlace-${doc.id}`;
+  return (
+    <>
+      <Field label="Cómo obtenerlo (un paso por renglón)" htmlFor={idPasos} ayuda="El concesionario los ve en «Cómo descargar este documento». Vacío no muestra nada.">
+        <textarea id={idPasos} rows={Math.min(8, Math.max(2, c.pasos.length + 1))} placeholder="Opcional" value={c.pasos.join("\n")} onChange={(e) => onChange({ ...c, pasos: e.target.value.split("\n") })} />
+      </Field>
+      <Field label="Enlace a la página donde se descarga" htmlFor={idEnlace}>
+        <input id={idEnlace} type="url" placeholder="https://…" value={c.enlace ?? ""} onChange={(e) => onChange({ ...c, enlace: e.target.value.trim() || undefined })} />
+      </Field>
+    </>
   );
 }

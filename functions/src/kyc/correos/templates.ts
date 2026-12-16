@@ -9,7 +9,14 @@ import { renderEmail, type EmailParts } from "./layout";
  * with {nombre} and {tienda} as variables. Everything else (lists, buttons, notices)
  * stays as written here.
  */
-export type TipoCorreo = "invitacion" | "observaciones" | "recordatorio" | "firma" | "firmado" | "por_vencer";
+export type TipoCorreo =
+  | "invitacion"
+  | "observaciones"
+  | "recordatorio"
+  | "vence_antes_de_firmar"
+  | "firma"
+  | "firmado"
+  | "por_vencer";
 
 export interface Overrides {
   subject?: string;
@@ -31,6 +38,11 @@ export const DEFAULTS: Record<TipoCorreo, { subject: string; intro: string }> = 
     subject: "Aviva | El expediente de {tienda} sigue pendiente",
     intro:
       "Te recordamos que el expediente de {tienda} aún no está completo. En cuanto lo envíes, Legal lo revisa y te mandamos el convenio para firma.",
+  },
+  vence_antes_de_firmar: {
+    subject: "Aviva | Un documento de {tienda} está por vencer",
+    intro:
+      "Hay documentos del expediente de {tienda} que vencen antes de que terminemos el proceso. Para que la firma del convenio no se detenga, sube una versión reciente desde este enlace.",
   },
   firma: {
     subject: "Aviva | Tu convenio está listo para firmar",
@@ -126,6 +138,37 @@ export function recordatorio(v: { nombre: string; tienda: string; url: string; f
     summary: v.faltantes.length ? { listTitle: "Falta", list: v.faltantes.slice(0, 15) } : undefined,
     cta: { label: "Continuar mi expediente", url: v.url, action: "continuar tu expediente" },
     notices: [NO_COMPARTIR],
+  });
+}
+
+/** An open expediente (not signed yet) has documents that expire, or expired, before signing. */
+export function venceAntesDeFirmar(v: {
+  nombre: string;
+  tienda: string;
+  url: string;
+  documentos: string[];
+  /** Some of them are downloaded from the SAT: the form has the steps. */
+  delSat: boolean;
+}) {
+  return build("vence_antes_de_firmar", v, {
+    preheader: "Hay documentos de tu expediente que vencen antes de la firma.",
+    title: "Actualiza tus documentos",
+    contextLine: v.tienda,
+    greetingName: v.nombre,
+    summary: { listTitle: "Documentos por actualizar", list: v.documentos },
+    cta: { label: "Actualizar documentos", url: v.url, action: "actualizar tus documentos" },
+    notices: [
+      ...(v.delSat
+        ? [
+            {
+              label: "Del SAT",
+              tone: "info" as const,
+              text: "La Opinión de cumplimiento y la Constancia de Situación Fiscal se descargan del portal del SAT en unos minutos, con tu RFC y Contraseña o e.firma. En el formulario están los pasos.",
+            },
+          ]
+        : []),
+      NO_COMPARTIR,
+    ],
   });
 }
 

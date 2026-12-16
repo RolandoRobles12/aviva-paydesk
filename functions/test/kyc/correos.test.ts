@@ -6,7 +6,7 @@ vi.mock("../../src/kyc/lib/db", () => ({
 process.env.PAYDESK_BASE_URL = "https://kyc.example.com";
 import { armarMime } from "../../src/correo/plantillas";
 import { renderEmail } from "../../src/kyc/correos/layout";
-import { invitacion } from "../../src/kyc/correos/templates";
+import { invitacion, venceAntesDeFirmar } from "../../src/kyc/correos/templates";
 import { urlFormulario } from "../../src/kyc/correos/notify";
 
 describe("correos KYC", () => {
@@ -40,6 +40,15 @@ describe("correos KYC", () => {
     });
     expect(correo.asunto).toBe("Aviva | Arma el expediente de 0487 Piedras Negras");
     expect(correo.texto).toContain(`https://kyc.example.com/expediente/${"a".repeat(64)}`);
+  });
+
+  it("documentos que vencen antes de la firma: la lista y, si son del SAT, dónde están los pasos", async () => {
+    const v = { nombre: "Ana", tienda: "0487 Piedras Negras", url: urlFormulario("b".repeat(64)), documentos: ["Opinión de cumplimiento del SAT: vence el 20 dic 2026"] };
+    const sat = await venceAntesDeFirmar({ ...v, delSat: true });
+    expect(sat.asunto).toBe("Aviva | Un documento de 0487 Piedras Negras está por vencer");
+    expect(sat.texto).toContain("vence el 20 dic 2026");
+    expect(sat.texto).toContain("En el formulario están los pasos");
+    expect((await venceAntesDeFirmar({ ...v, delSat: false })).texto).not.toContain("En el formulario están los pasos");
   });
 
   it("un correo con adjunto va como multipart/mixed y sin adjunto sigue igual que antes", () => {
