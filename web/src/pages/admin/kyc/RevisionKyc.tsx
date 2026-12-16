@@ -190,14 +190,14 @@ function DocumentoRevision({
             </button>
           )}
           {doc && editable && (doc.estado === "aprobado" || doc.estado === "rechazado") && (
-            <button type="button" className="adm-btn adm-btn--texto adm-btn--chico" onClick={() => decidir("pendiente")}>
+            <button type="button" className="adm-btn adm-btn--secundario adm-btn--chico" onClick={() => decidir("pendiente")}>
               Deshacer
             </button>
           )}
           {editable && (
             <>
               <input ref={input} type="file" multiple accept="application/pdf,image/*" hidden onChange={(e) => subirEnNombre(e.target.files)} />
-              <button type="button" className="adm-btn adm-btn--texto adm-btn--chico" disabled={subiendo} onClick={() => input.current?.click()} title="Subir en nombre del concesionario">
+              <button type="button" className="adm-btn adm-btn--secundario adm-btn--chico" disabled={subiendo} onClick={() => input.current?.click()} title="Subir en nombre del concesionario">
                 {subiendo ? "Subiendo..." : doc ? "Reemplazar" : "Subir"}
               </button>
             </>
