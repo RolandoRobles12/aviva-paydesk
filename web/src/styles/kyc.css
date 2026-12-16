@@ -147,6 +147,63 @@
 .kyc-obligatorio {
   color: var(--rojo);
 }
+
+/* Un dato que se llenó solo con un documento: se lee, y solo se escribe para corregirlo. */
+.kyc-campo__etiqueta {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.kyc-leido {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.5rem 0.55rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--verde-accion) 35%, transparent);
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--verde-esmeralda) 22%, var(--blanco));
+}
+.kyc-leido__valor {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.kyc-leido__valor--clave {
+  letter-spacing: 0.04em;
+}
+.kyc-campo__origen {
+  font-size: 0.8rem;
+  color: var(--verde-musgo);
+  margin: 0;
+}
+.kyc-campo__origen--corregido {
+  color: color-mix(in srgb, var(--negro-off) 70%, transparent);
+}
+.kyc-btn.kyc-btn--enlinea {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.kyc-doc__llena {
+  font-size: 0.82rem;
+  color: var(--verde-musgo);
+  margin: 0;
+}
+.kyc-doc__como {
+  margin-top: 0.5rem;
+  font-size: 0.88rem;
+}
+.kyc-doc__como summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--verde-accion);
+}
+.kyc-doc__como ol {
+  margin: 0.5rem 0 0.75rem;
+  padding-left: 1.25rem;
+}
+.kyc-doc__como li + li {
+  margin-top: 0.3rem;
+}
 .kyc-opcional {
   font-weight: 500;
   color: color-mix(in srgb, var(--negro-off) 60%, transparent);
@@ -490,4 +547,49 @@
   background: var(--blanco);
   border-radius: 1rem;
   padding: 1.25rem;
+}
+
+/* Revisa y envía: lo que se llenó con los documentos, para confirmarlo. */
+.kyc-leidos h3 {
+  margin: 0 0 0.25rem;
+}
+.kyc-leidos dl {
+  margin: 0.6rem 0 0;
+  border: 1px solid color-mix(in srgb, var(--negro-off) 12%, transparent);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.kyc-leidos__fila {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1rem 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0.8rem;
+}
+.kyc-leidos__fila + .kyc-leidos__fila {
+  border-top: 1px solid color-mix(in srgb, var(--negro-off) 8%, transparent);
+}
+.kyc-leidos dt {
+  font-size: 0.8rem;
+  color: color-mix(in srgb, var(--negro-off) 65%, transparent);
+  grid-column: 1;
+}
+.kyc-leidos dd {
+  margin: 0;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.kyc-leidos__valor {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.kyc-leidos__fuente {
+  font-size: 0.78rem;
+  color: color-mix(in srgb, var(--negro-off) 55%, transparent);
+}
+.kyc-leidos__fila .kyc-btn {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }

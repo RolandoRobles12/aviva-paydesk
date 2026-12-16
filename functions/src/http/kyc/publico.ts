@@ -10,6 +10,8 @@ import { CONCESIONARIO, logActivity } from "../../kyc/lib/activityLog";
 import { reevaluarExpediente, cargarDocumentos } from "../../kyc/expedientes/evaluate";
 import { editable, nombreTienda, porToken } from "../../kyc/expedientes/repository";
 import { limpiarRespuestas, tipoPersonaValido } from "../../kyc/expedientes/sanitize";
+import { asegurarAutollenado, quitarAutollenado } from "../../kyc/expedientes/autollenar";
+import { protegerAutollenado } from "../../kyc/catalogo/autollenado";
 import type { DocumentoSubido, Expediente } from "../../kyc/expedientes/types";
 
 const OPCIONES = { region: "us-central1", secrets: ["SLACK_BOT_TOKEN"] };
@@ -63,6 +65,9 @@ export async function vistaFormulario(id: string, exp: Expediente) {
     actualizacionSlots: exp.estado === "firmado" ? (exp.actualizacion?.slots ?? []) : [],
     respuestasEditables: exp.estado === "invitado" || exp.estado === "en_captura",
     respuestas: exp.respuestas ?? {},
+    autollenado: Object.fromEntries(
+      Object.entries(exp.autollenado ?? {}).map(([k, d]) => [k, { valor: d.valor, documento: d.documento }]),
+    ),
     declaraciones: exp.declaraciones
       ? { veracidad: exp.declaraciones.veracidad, privacidad: exp.declaraciones.privacidad }
       : null,
@@ -79,6 +84,10 @@ export async function vistaFormulario(id: string, exp: Expediente) {
 
 export const kycObtenerFormulario = onCall(OPCIONES, async (request) => {
   const { id, exp } = await entrada(request);
+  if (exp.autollenado === undefined && exp.tipoPersona) {
+    await asegurarAutollenado(id, await cargarCatalogo());
+    return vistaFormulario(id, (await db.collection(COL.expedientes).doc(id).get()).data() as Expediente);
+  }
   return vistaFormulario(id, exp);
 });
 
@@ -106,7 +115,8 @@ export const kycGuardarFormulario = onCall(OPCIONES, async (request) => {
     update.tipoPersona = t;
   }
   if (data.respuestas) {
-    const respuestas = { ...(exp.respuestas ?? {}), ...limpiarRespuestas(catalogo, data.respuestas) };
+    const entrantes = protegerAutollenado(limpiarRespuestas(catalogo, data.respuestas), exp.respuestas ?? {}, exp.autollenado ?? {});
+    const respuestas = { ...(exp.respuestas ?? {}), ...entrantes };
     update.respuestas = respuestas;
     // El nombre de la tienda lo escribe el concesionario: es el que se ve en el panel, Slack y Drive.
     const nombre = typeof respuestas.tienda_nombre === "string" ? respuestas.tienda_nombre.trim().slice(0, 120) : "";
@@ -116,6 +126,7 @@ export const kycGuardarFormulario = onCall(OPCIONES, async (request) => {
     update.declaraciones = { ...data.declaraciones, aceptadoEl: FieldValue.serverTimestamp() };
   if (exp.estado === "invitado") update.estado = "en_captura";
   await db.collection(COL.expedientes).doc(id).update(update);
+  if (exp.autollenado === undefined) await asegurarAutollenado(id, catalogo);
   await reevaluarExpediente(id, catalogo);
   const fresh = (await db.collection(COL.expedientes).doc(id).get()).data() as Expediente;
   return vistaFormulario(id, fresh);
@@ -127,6 +138,7 @@ export const kycEliminarDocumento = onCall(OPCIONES, async (request) => {
   if (!(exp.estado === "invitado" || exp.estado === "en_captura"))
     throw new HttpsError("failed-precondition", "El expediente ya no acepta cambios.");
   await db.collection(COL.expedientes).doc(id).collection("documentos").doc(slotId).delete();
+  await quitarAutollenado(id, slotId);
   await logActivity({
     expedienteId: id,
     tipo: "documento_eliminado",

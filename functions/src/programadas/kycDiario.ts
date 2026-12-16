@@ -4,22 +4,25 @@ import { COL, CONFIG } from "../kyc/config";
 import { cargarCatalogo } from "../kyc/catalogo/catalog";
 import { mexicoDateIso, fechaCorta } from "../kyc/lib/mexicoTime";
 import { logActivity, SISTEMA } from "../kyc/lib/activityLog";
-import { finDeVigencia, sumarDias, venceEl, fechaIso } from "../kyc/reglas/dates";
+import { sumarDias } from "../kyc/reglas/dates";
 import { enviarYRegistrar, urlFormulario } from "../kyc/correos/notify";
-import { porVencer, recordatorio } from "../kyc/correos/templates";
+import { porVencer, recordatorio, venceAntesDeFirmar } from "../kyc/correos/templates";
 import { cargarDocumentos, reevaluarExpediente } from "../kyc/expedientes/evaluate";
 import { nombreTienda, nuevoToken, venceEnDias } from "../kyc/expedientes/repository";
 import { tiendaParaConcesionario } from "../kyc/expedientes/folio";
+import { clavesDeAviso, hayAvisoNuevo, lineaVencimiento, vencimientosHasta } from "../kyc/expedientes/vigencias";
 import { avisarPorWhatsapp } from "../kyc/whatsapp";
-import type { DocumentoSubido, Expediente } from "../kyc/expedientes/types";
-import type { ExtraccionCualquiera } from "../kyc/ocr/schemas";
+import { EDITABLE_POR_CONCESIONARIO, type EstadoExpediente, type Expediente } from "../kyc/expedientes/types";
 
 /**
  * Every morning (Mexico City):
- * 1. Reminders to stores that have not sent their expediente (every N days).
- * 2. Expiry watch on signed stores: the SAT opinion and other dated documents, and IDs.
- *    Documents about to expire are listed on the expediente (vencimientos) and the
- *    store gets a fresh link to upload new versions.
+ * 1. Expiry watch on open expedientes (not signed yet): a dated document (the SAT
+ *    opinion, the CSF, the proof of address) or an ID that lapses within the notice
+ *    window would stop the signing. The store hears once when it enters the window
+ *    and once more if it lapses; Legal sees it on the expediente and in the log.
+ * 2. Reminders to stores that have not sent their expediente (every N days).
+ * 3. Expiry watch on signed stores: documents about to expire are listed on the
+ *    expediente (vencimientos) and the store gets a fresh link to upload new versions.
  */
 async function config() {
   const snap = await configRef(CONFIG.general).get();
@@ -29,10 +32,8 @@ async function config() {
   };
 }
 
-function fechaDe(ex: ExtraccionCualquiera): string | null {
-  const x = ex as Record<string, unknown>;
-  return fechaIso(x.fechaEmision) ?? fechaIso(x.fechaDocumento) ?? null;
-}
+/** Not signed yet, not cancelled: a lapsed document would hold up (or invalidate) the signing. */
+const ABIERTOS: EstadoExpediente[] = ["invitado", "en_captura", "observado", "en_revision", "aprobado", "contrato_enviado"];
 
 export const kycDiario = onSchedule(
   {
@@ -45,9 +46,58 @@ export const kycDiario = onSchedule(
   async () => {
     const { diasRecordatorio, diasAviso } = await config();
     const hoy = mexicoDateIso();
+    const limite = sumarDias(hoy, diasAviso);
     const catalogo = await cargarCatalogo();
     const defs = new Map(catalogo.documentos.map((d) => [d.id, d]));
 
+    // 1. Open expedientes: documents that lapse before signing.
+    const abiertos = await db.collection(COL.expedientes).where("estado", "in", ABIERTOS).get();
+    for (const d of abiertos.docs) {
+      const exp = d.data() as Expediente;
+      const vencimientos = vencimientosHasta((await cargarDocumentos(d.id)).values(), defs, limite);
+      const claves = clavesDeAviso(vencimientos, hoy);
+      if (JSON.stringify(vencimientos) !== JSON.stringify(exp.vencimientos ?? []))
+        await d.ref.update({ vencimientos });
+      if (!hayAvisoNuevo(claves, exp.avisosVigencia)) {
+        if (JSON.stringify(claves) !== JSON.stringify(exp.avisosVigencia ?? []))
+          await d.ref.update({ avisosVigencia: claves });
+        continue;
+      }
+      // Refresh the checks: the form and Legal see "vence el…" or "debe ser más reciente".
+      await reevaluarExpediente(d.id, catalogo);
+      const lineas = vencimientos.map((v) => lineaVencimiento(v, hoy, fechaCorta));
+      const alConcesionario =
+        EDITABLE_POR_CONCESIONARIO.includes(exp.estado) && exp.tokenVenceEl.toMillis() > Date.now();
+      if (alConcesionario) {
+        const url = urlFormulario(exp.formToken);
+        const correo = await venceAntesDeFirmar({
+          nombre: exp.contacto.nombre.split(" ")[0],
+          tienda: tiendaParaConcesionario(exp),
+          url,
+          documentos: lineas,
+          delSat: vencimientos.some((v) => !!defs.get(v.documentoId)?.comoObtener?.pasos.length),
+        });
+        await enviarYRegistrar(d.id, "vence_antes_de_firmar", correo, exp.contacto.email);
+        await avisarPorWhatsapp(d.id, exp, "vence_antes_de_firmar", url);
+      }
+      await d.ref.update({
+        avisosVigencia: claves,
+        // The store just heard from us: no generic reminder today.
+        ...(alConcesionario ? { ultimoRecordatorioEl: FieldValue.serverTimestamp() } : {}),
+      });
+      await logActivity({
+        expedienteId: d.id,
+        tipo: "vencimientos",
+        nivel: "aviso",
+        mensaje: alConcesionario
+          ? `${vencimientos.length} documento(s) vencen antes de la firma; se avisó al concesionario`
+          : `${vencimientos.length} documento(s) vencen antes de la firma: pide una versión reciente antes de firmar`,
+        actor: SISTEMA,
+        datos: { vencimientos },
+      });
+    }
+
+    // 2. Reminders.
     if (diasRecordatorio > 0) {
       const pendientes = await db
         .collection(COL.expedientes)
@@ -71,30 +121,11 @@ export const kycDiario = onSchedule(
       }
     }
 
+    // 3. Signed expedientes: keep them up to date.
     const firmados = await db.collection(COL.expedientes).where("estado", "==", "firmado").get();
-    const limite = sumarDias(hoy, diasAviso);
     for (const d of firmados.docs) {
       const exp = d.data() as Expediente & { avisoVencimientoEl?: Timestamp };
-      const docs = await cargarDocumentos(d.id);
-      const vencimientos: Array<{ slotId: string; documento: string; venceEl: string }> = [];
-      for (const doc of docs.values() as Iterable<DocumentoSubido>) {
-        const def = defs.get(doc.documentoId);
-        const ex = doc.ocr?.extraido;
-        if (!def || !ex) continue;
-        let vence: string | null = null;
-        if (def.vigenciaMeses) {
-          const f = fechaDe(ex);
-          if (f) vence = venceEl(f, def.vigenciaMeses);
-        } else if (def.ocr === "identificacion") {
-          vence = finDeVigencia((ex as { vigenciaHasta?: string | null }).vigenciaHasta);
-        }
-        if (vence && vence <= limite)
-          vencimientos.push({
-            slotId: doc.slotId,
-            documento: `${def.nombre}${doc.personaNombre ? ` (${doc.personaNombre})` : ""}`,
-            venceEl: vence,
-          });
-      }
+      const vencimientos = vencimientosHasta((await cargarDocumentos(d.id)).values(), defs, limite);
       await d.ref.update({ vencimientos });
       const yaAvisado = exp.avisoVencimientoEl && Date.now() - exp.avisoVencimientoEl.toMillis() < 7 * 864e5;
       if (!vencimientos.length || yaAvisado) continue;
@@ -110,9 +141,7 @@ export const kycDiario = onSchedule(
         nombre: exp.contacto.nombre.split(" ")[0],
         tienda: nombreTienda(exp),
         url: urlFormulario(token),
-        documentos: vencimientos.map(
-          (v) => `${v.documento}: ${v.venceEl < hoy ? "venció" : "vence"} el ${fechaCorta(v.venceEl)}`,
-        ),
+        documentos: vencimientos.map((v) => lineaVencimiento(v, hoy, fechaCorta)),
       });
       await enviarYRegistrar(d.id, "por_vencer", correo, exp.contacto.email);
       await avisarPorWhatsapp(d.id, exp, "por_vencer", urlFormulario(token));

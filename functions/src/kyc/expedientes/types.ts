@@ -2,6 +2,7 @@ import type { Timestamp } from "firebase-admin/firestore";
 import type { TipoPersona } from "../catalogo/types";
 import type { Check, Semaforo } from "../reglas/types";
 import type { ExtraccionCualquiera } from "../ocr/schemas";
+import type { Autollenado } from "../catalogo/autollenado";
 
 /**
  * Un expediente por tienda Construrama (paydesk_kyc_expedientes/{id}), con un
@@ -67,6 +68,8 @@ export interface Expediente {
   formToken: string;
   tokenVenceEl: Timestamp;
   respuestas: Record<string, unknown>;
+  /** Las respuestas que se llenaron solas con un documento (catalogo/autollenado.ts). */
+  autollenado?: Autollenado;
   declaraciones?: { veracidad: boolean; privacidad: boolean; aceptadoEl: Timestamp } | null;
   checks: Check[];
   resumen: Resumen;
@@ -90,7 +93,9 @@ export interface Expediente {
   };
   /** Documents to renew after signing (expired SAT opinion, ID…), set by the daily check. */
   actualizacion?: { slots: string[]; abiertaEl: Timestamp } | null;
-  vencimientos?: Array<{ slotId: string; documento: string; venceEl: string }>;
+  vencimientos?: Array<{ slotId: string; documentoId?: string; documento: string; venceEl: string }>;
+  /** Expiry notices already sent while the expediente was open (see expedientes/vigencias.ts). */
+  avisosVigencia?: string[];
   drive?: { carpetaId: string; carpetaUrl: string; kycId?: string; convenioId?: string };
   creadoPor: string;
   creadoEl: Timestamp;

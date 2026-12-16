@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../../src/kyc/lib/db", () => ({ db: {} }));
 import { DEFAULT_CATALOGO } from "../../src/kyc/catalogo/defaultCatalog";
 import { preguntasFaltantes, slotsAplicables } from "../../src/kyc/catalogo/requirements";
-import { validarCatalogo } from "../../src/kyc/catalogo/catalog";
+import { conAyudaDeFabrica, validarCatalogo } from "../../src/kyc/catalogo/catalog";
 
 const ids = (xs: { slotId: string }[]) => xs.map((x) => x.slotId).sort();
 
@@ -77,5 +77,28 @@ describe("requirements", () => {
     };
     expect(validarCatalogo(cat).ok).toBe(true);
     expect(ids(slotsAplicables(cat, "PM", {}))).toContain("foto_fachada");
+  });
+
+  it("los pasos para obtener un documento: de fábrica en catálogos viejos, solo https y sin renglones vacíos", () => {
+    const viejo = {
+      ...DEFAULT_CATALOGO,
+      documentos: DEFAULT_CATALOGO.documentos.map((d) => {
+        const { comoObtener: _, ...resto } = d;
+        return d.id === "constancia_fiscal" ? { ...resto, comoObtener: { pasos: [] } } : resto;
+      }),
+    };
+    const cat = conAyudaDeFabrica(viejo);
+    const opinion = cat.documentos.find((d) => d.id === "opinion_cumplimiento")!;
+    expect(opinion.comoObtener?.enlace).toBe("https://www.sat.gob.mx/portal/public/tramites/opinion-del-cumplimiento");
+    // Legal cleared them: they stay cleared.
+    expect(cat.documentos.find((d) => d.id === "constancia_fiscal")!.comoObtener?.pasos).toEqual([]);
+
+    const conEnlace = (enlace: string, pasos = ["Uno", "", "  Dos  "]) => ({
+      ...DEFAULT_CATALOGO,
+      documentos: DEFAULT_CATALOGO.documentos.map((d) => (d.id === "opinion_cumplimiento" ? { ...d, comoObtener: { pasos, enlace } } : d)),
+    });
+    expect(validarCatalogo(conEnlace("http://sat.gob.mx")).ok).toBe(false);
+    const ok = validarCatalogo(conEnlace("https://www.sat.gob.mx/x"));
+    expect(ok.ok && ok.catalogo.documentos.find((d) => d.id === "opinion_cumplimiento")!.comoObtener?.pasos).toEqual(["Uno", "Dos"]);
   });
 });

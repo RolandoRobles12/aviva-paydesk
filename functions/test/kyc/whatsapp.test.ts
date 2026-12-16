@@ -18,5 +18,9 @@ describe("avisos de expedientes por WhatsApp", () => {
     expect(avisoVigente("observaciones", { estado: "en_revision" }, ahora - dia, ahora)).toBe(false);
     expect(avisoVigente("recordatorio", { estado: "en_captura" }, ahora - 16 * dia, ahora)).toBe(false);
     expect(avisoVigente("por_vencer", { estado: "firmado" }, ahora - dia, ahora)).toBe(false);
+    // A document that lapses before signing: only while the store can still upload.
+    expect(avisoVigente("vence_antes_de_firmar", { estado: "observado" }, ahora - dia, ahora)).toBe(true);
+    expect(avisoVigente("vence_antes_de_firmar", { estado: "en_revision" }, ahora - dia, ahora)).toBe(false);
+    expect(textoAviso("vence_antes_de_firmar", "Ana", "https://x.test/f/abc")).toContain("https://x.test/f/abc");
   });
 });

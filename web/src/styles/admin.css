@@ -1755,6 +1755,17 @@
   color: var(--adm-texto-suave);
 }
 
+/* De dónde salió un dato del expediente (leído de un documento o cambiado a mano). */
+.adm-datos__origen {
+  font-size: 0.82rem;
+  color: var(--adm-texto-suave);
+}
+
+.adm-datos__origen--cambio {
+  color: #9a5b00;
+  font-weight: 600;
+}
+
 /* --- Editor del formulario KYC ----------------------------------------- */
 
 /* El título de una sección se edita en el mismo lugar donde se lee. */

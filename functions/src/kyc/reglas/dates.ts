@@ -56,6 +56,12 @@ export function finDeVigencia(v: unknown): string | null {
   return years ? `${years[years.length - 1]}-12-31` : null;
 }
 
+/**
+ * A dated document this close to its expiry is flagged while the expediente is still
+ * open: review and signing take about two weeks.
+ */
+export const DIAS_POR_VENCER = 15;
+
 /** The date when a document with this issue date stops being accepted (issue date + N months). */
 export function venceEl(fechaEmision: string, meses: number): string {
   return restarMeses(fechaEmision, -meses);

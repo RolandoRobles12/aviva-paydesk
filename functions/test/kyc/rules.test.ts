@@ -50,6 +50,26 @@ describe("document rules", () => {
     expect(nivel(mal, "rfc_coincide")).toBe("error");
   });
 
+  it("opinión: warns before it lapses and says what to do when it is negative", () => {
+    const op = (sentido: string, fechaEmision: string) =>
+      evaluarDocumento(
+        def("opinion_cumplimiento"),
+        { ...base, tipoDetectado: "opinion_cumplimiento", rfc: "CCE810101GX4", nombreORazonSocial: null, sentido, fechaEmision, folio: null } as ExtraccionCualquiera,
+        { tipoPersona: "PM", respuestas: r, hoy },
+      );
+    // Issued 2026-08-30: valid through 2026-11-30, six days from "hoy".
+    const pronto = op("positiva", "2026-08-30");
+    expect(nivel(pronto, "antiguedad")).toBe("ok");
+    const aviso = pronto.find((c) => c.id === "por_vencer");
+    expect(aviso?.nivel).toBe("aviso");
+    expect(aviso?.paraConcesionario).toBe(true);
+    expect(aviso?.mensaje).toContain("30/11/2026");
+    expect(nivel(op("positiva", "2026-10-01"), "por_vencer")).toBeUndefined();
+    const negativa = op("negativa", "2026-11-01").find((c) => c.id === "opinion_positiva");
+    expect(negativa?.mensaje).toContain("Cómo descargar este documento");
+    expect(op("no_inscrito", "2026-11-01").find((c) => c.id === "opinion_positiva")?.mensaje).toContain("no está inscrito");
+  });
+
   it("wrong document type stops the other rules", () => {
     const c = evaluarDocumento(
       def("opinion_cumplimiento"),
@@ -99,12 +119,98 @@ describe("document rules", () => {
         vigenciaHasta: "2025",
         lados: "frente",
         numeroDocumento: null,
+        nacionalidad: null,
       } as ExtraccionCualquiera,
       { tipoPersona: "PM", respuestas: r, personaNombre: "Mónica Heath Garza", hoy },
     );
     expect(nivel(c, "vigencia")).toBe("error");
     expect(nivel(c, "ine_reverso")).toBe("error");
     expect(nivel(c, "nombre_coincide")).toBe("aviso");
+  });
+
+  it("constancia: avisa a Legal si ninguna actividad es de materiales para la construcción", () => {
+    const constancia = (actividadesEconomicas: unknown) =>
+      evaluarDocumento(
+        def("constancia_fiscal"),
+        {
+          ...base,
+          tipoDetectado: "constancia_situacion_fiscal",
+          rfc: "CCE810101GX4",
+          nombreORazonSocial: "Corrugados del Centro, S.A. de C.V.",
+          regimenCapital: null,
+          regimenesFiscales: [],
+          curp: null,
+          codigoPostal: "26088",
+          domicilio: null,
+          municipio: null,
+          entidadFederativa: null,
+          actividadesEconomicas,
+          fechaEmision: "2026-11-01",
+          estatusPadron: "ACTIVO",
+          idCif: null,
+        } as unknown as ExtraccionCualquiera,
+        { tipoPersona: "PM", respuestas: r, hoy },
+      );
+    const giro = (c: ReturnType<typeof constancia>) => c.find((x) => x.id === "giro");
+    expect(
+      giro(
+        constancia([
+          { actividad: "Otros servicios de publicidad", porcentaje: 70 },
+          { actividad: "Comercio al por menor en ferreterías y tlapalerías", porcentaje: 30 },
+        ]),
+      ),
+    ).toBeUndefined();
+    expect(giro(constancia(["Comercio al por mayor de cemento, tabique y grava 100%"]))).toBeUndefined();
+    const fuera = giro(constancia([{ actividad: "Fabricación de muebles de madera", porcentaje: 100 }]));
+    expect(fuera).toMatchObject({ nivel: "aviso" });
+    expect(fuera?.paraConcesionario).toBeFalsy();
+    expect(giro(constancia([]))).toMatchObject({ nivel: "aviso" });
+  });
+
+  it("acta: avisa si es una asamblea, si faltan páginas o si el objeto no cubre materiales", () => {
+    const acta = (extra: Record<string, unknown>) =>
+      evaluarDocumento(
+        def("acta_constitutiva"),
+        {
+          ...base,
+          tipoDetectado: "acta_constitutiva",
+          razonSocial: "Corrugados del Centro, S.A. de C.V.",
+          tipoSociedad: "S.A. de C.V.",
+          nacionalidad: "mexicana",
+          numeroEscritura: "20141",
+          fechaEscritura: "1995-02-01",
+          notario: "Lic. Alfredo Castillo Colmenares",
+          numeroNotaria: "25",
+          lugarNotaria: "Oaxaca de Juárez, Oaxaca",
+          paginasFaltantes: [],
+          constitucion: null,
+          inscripcionRegistro: { folioMercantil: null, fechaInscripcion: "1997-07-15", lugar: "Santa Cruz Huatulco", datosAdicionales: "Registro 25 del Libro de la Sección de Comercio" },
+          socios: [],
+          administracion: "administrador_unico",
+          administradores: [],
+          apoderados: [],
+          objetoIncluyeMateriales: true,
+          ...extra,
+        } as unknown as ExtraccionCualquiera,
+        { tipoPersona: "PM", respuestas: r, hoy },
+      );
+    const completa = acta({});
+    expect(nivel(completa, "es_asamblea")).toBeUndefined();
+    expect(nivel(completa, "paginas_faltantes")).toBeUndefined();
+    expect(nivel(completa, "objeto_social")).toBeUndefined();
+    // Una escritura vieja sin folio electrónico, con libro y sección, sí cuenta como inscrita.
+    expect(nivel(completa, "inscripcion_rpp")).toBeUndefined();
+
+    const asamblea = acta({ tipoDetectado: "acta_asamblea" });
+    expect(asamblea.find((c) => c.id === "es_asamblea")).toMatchObject({ nivel: "aviso", paraConcesionario: true });
+
+    const incompleta = acta({ paginasFaltantes: ["Pág. 8"] });
+    expect(incompleta.find((c) => c.id === "paginas_faltantes")).toMatchObject({ nivel: "aviso", paraConcesionario: true });
+    expect(incompleta.find((c) => c.id === "paginas_faltantes")?.mensaje).toContain("Pág. 8");
+
+    const objeto = acta({ objetoIncluyeMateriales: false }).find((c) => c.id === "objeto_social");
+    expect(objeto).toMatchObject({ nivel: "aviso" });
+    expect(objeto?.paraConcesionario).toBeFalsy();
   });
 
   it("illegible document asks for a new one", () => {

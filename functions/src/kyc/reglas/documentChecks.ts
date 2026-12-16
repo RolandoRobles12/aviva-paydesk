@@ -8,8 +8,9 @@ import {
   type Extraccion,
   type ExtraccionCualquiera,
 } from "../ocr/schemas";
-import { antiguedad, finDeVigencia } from "./dates";
+import { antiguedad, DIAS_POR_VENCER, finDeVigencia, sumarDias, venceEl } from "./dates";
 import { bancoCoincide } from "./banks";
+import { actividadesDe, esDeConstruccion } from "./giro";
 import { comparables, nombresCoinciden } from "./names";
 import { aviso, error, info, ok, type Check } from "./types";
 
@@ -66,6 +67,17 @@ export function evaluarDocumento(
   const rfcCapturado = compactUpper(r.rfc);
   const empresa = ctx.tipoPersona === "PM";
 
+  /** Un escaneo incompleto: el concesionario lo puede volver a subir completo. */
+  const revisarPaginas = (faltan: string[] | undefined, etiqueta: string) => {
+    if (faltan?.length)
+      checks.push(
+        aviso(
+          "paginas_faltantes",
+          `Parece que faltan páginas ${etiqueta} (${faltan.join(", ")}). Sube el documento completo, con todas sus páginas.`,
+          true,
+        ),
+      );
+  };
   const revisarVigenciaMeses = (fecha: unknown, etiqueta: string) => {
     if (!def.vigenciaMeses) return;
     const a = antiguedad(fecha, def.vigenciaMeses, hoy);
@@ -87,7 +99,19 @@ export function evaluarDocumento(
       checks.push(
         aviso("fecha_futura", `La fecha de ${etiqueta} (${fechaCorta(a.fecha)}) es posterior a hoy.`),
       );
-    else checks.push(ok("antiguedad", `Fecha de ${etiqueta}: ${fechaCorta(a.fecha)} (vigente).`, true));
+    else {
+      checks.push(ok("antiguedad", `Fecha de ${etiqueta}: ${fechaCorta(a.fecha)} (vigente).`, true));
+      // Still valid, but it will lapse while the expediente is reviewed and signed.
+      const vence = venceEl(a.fecha!, def.vigenciaMeses);
+      if (vence <= sumarDias(hoy, DIAS_POR_VENCER))
+        checks.push(
+          aviso(
+            "por_vencer",
+            `${capital(etiqueta)} vence el ${fechaCorta(vence)}. Si el convenio no se firma antes de esa fecha, tendrás que subir una versión más reciente; si ya puedes, súbela de una vez.`,
+            true,
+          ),
+        );
+    }
   };
 
   const revisarRfc = (rfcLeido: string | null, etiqueta: string) => {
@@ -167,6 +191,16 @@ export function evaluarDocumento(
       if (titular) revisarNombre(x.nombreORazonSocial, titular, "la constancia", "aviso");
       if (x.estatusPadron && !/activo/i.test(x.estatusPadron))
         checks.push(error("estatus_padron", `El estatus en el padrón del SAT es "${x.estatusPadron}".`));
+      const actividades = actividadesDe(x as unknown as Record<string, unknown>);
+      if (!actividades.length)
+        checks.push(aviso("giro", "No se pudieron leer las actividades económicas de la constancia; revisa el giro."));
+      else if (!actividades.some((a) => esDeConstruccion(a.actividad)))
+        checks.push(
+          aviso(
+            "giro",
+            `Ninguna actividad registrada en el SAT es de venta de materiales para la construcción: ${actividades.map((a) => a.actividad).join("; ")}.`,
+          ),
+        );
       if (r.codigo_postal && x.codigoPostal && soloDigitos(x.codigoPostal) !== soloDigitos(r.codigo_postal)) {
         checks.push(
           aviso(
@@ -188,7 +222,9 @@ export function evaluarDocumento(
         checks.push(
           error(
             "opinion_positiva",
-            `La opinión de cumplimiento es ${x.sentido.replace("_", " ")}. Necesitamos una opinión positiva: regulariza tu situación en el SAT y descarga una nueva.`,
+            x.sentido === "no_inscrito"
+              ? "La opinión dice que el RFC no está inscrito en el SAT. Revisa que hayas entrado con el RFC correcto: necesitamos una opinión positiva."
+              : "La opinión de cumplimiento salió negativa. El mismo PDF dice qué obligación está pendiente: regularízala en el SAT y descarga una opinión nueva (los pasos están en «Cómo descargar este documento»).",
           ),
         );
       revisarVigenciaMeses(x.fechaEmision, "la opinión");
@@ -245,6 +281,14 @@ export function evaluarDocumento(
     }
     case "acta_constitutiva": {
       const x = ex as Extraccion<"acta_constitutiva">;
+      if (x.tipoDetectado === "acta_asamblea" && def.id === "acta_constitutiva")
+        checks.push(
+          aviso(
+            "es_asamblea",
+            "Esto es un acta de asamblea, no el acta constitutiva. Sube el acta constitutiva y, en el mismo PDF, las asambleas que la modificaron.",
+            true,
+          ),
+        );
       if (titular) revisarNombre(x.razonSocial, titular, "el acta", "aviso");
       const faltan = [
         !x.numeroEscritura && "número de escritura",
@@ -275,6 +319,14 @@ export function evaluarDocumento(
           ),
         );
       }
+      if (x.objetoIncluyeMateriales === false)
+        checks.push(
+          aviso(
+            "objeto_social",
+            "El objeto social no menciona la venta de materiales para la construcción: revisa que la sociedad pueda celebrar el convenio.",
+          ),
+        );
+      revisarPaginas(x.paginasFaltantes, "del acta");
       checks.push(
         ...revisarRepresentantesEnApoderados(
           x.apoderados.map((a) => a.nombre),
@@ -287,6 +339,7 @@ export function evaluarDocumento(
     }
     case "poder": {
       const x = ex as Extraccion<"poder">;
+      revisarPaginas(x.paginasFaltantes, "del poder");
       checks.push(
         ...revisarRepresentantesEnApoderados(
           x.apoderados.map((a) => a.nombre),
