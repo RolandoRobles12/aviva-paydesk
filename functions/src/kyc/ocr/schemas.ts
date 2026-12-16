@@ -71,7 +71,9 @@ const Escritura = {
 export const SCHEMAS = {
   identificacion: z.object({
     ...base,
-    nombreCompleto: nullableStr("Nombre(s) y apellidos tal como aparecen"),
+    nombreCompleto: nullableStr(
+      "Nombre(s) y luego apellido paterno y materno, con las palabras tal como aparecen. En la INE los apellidos van arriba del nombre: ponlos después.",
+    ),
     curp: nullableStr("CURP si aparece"),
     fechaNacimiento: fecha("Fecha de nacimiento"),
     vigenciaHasta: nullableStr("Vigencia: año (YYYY) si solo aparece el año, o fecha YYYY-MM-DD"),
@@ -86,8 +88,14 @@ export const SCHEMAS = {
     nombreORazonSocial: nullableStr("Nombre o razón social, con el régimen de capital si es persona moral"),
     regimenCapital: nullableStr("Régimen de capital (S.A. de C.V., etc.), solo persona moral"),
     regimenesFiscales: z.array(z.string()).describe("Regímenes fiscales listados"),
+    curp: nullableStr("CURP, solo persona física"),
     codigoPostal: nullableStr("Código postal del domicilio fiscal"),
-    domicilio: nullableStr("Domicilio fiscal completo en una línea"),
+    domicilio: nullableStr("Calle, número exterior e interior y colonia del domicilio fiscal, en una línea"),
+    municipio: nullableStr("Municipio o demarcación territorial (alcaldía) del domicilio fiscal"),
+    entidadFederativa: nullableStr("Entidad federativa (estado) del domicilio fiscal"),
+    actividadesEconomicas: z
+      .array(z.string())
+      .describe("Actividades económicas listadas, de la de mayor porcentaje a la de menor, sin el porcentaje"),
     fechaEmision: fecha('Fecha de emisión de la constancia ("Lugar y fecha de emisión")'),
     estatusPadron: nullableStr("Estatus en el padrón (ACTIVO, etc.)"),
     idCif: nullableStr("idCIF"),
@@ -106,8 +114,10 @@ export const SCHEMAS = {
     ...base,
     emisor: nullableStr("Empresa que emite el recibo (CFE, Telmex, organismo de agua, predial…)"),
     titular: nullableStr("Nombre del titular del servicio"),
-    domicilio: nullableStr("Domicilio en una línea"),
+    domicilio: nullableStr("Calle, número y colonia, en una línea"),
     codigoPostal: nullableStr("Código postal"),
+    municipio: nullableStr("Municipio o alcaldía"),
+    entidadFederativa: nullableStr("Estado"),
     fechaEmision: fecha("Fecha del recibo: fecha de emisión o de corte; si hay periodo, el fin del periodo"),
   }),
   comprobante_bancario: z.object({

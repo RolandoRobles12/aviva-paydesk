@@ -147,6 +147,47 @@
 .kyc-obligatorio {
   color: var(--rojo);
 }
+
+/* Un dato que se llenó solo con un documento: se lee, y solo se escribe para corregirlo. */
+.kyc-campo__etiqueta {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.kyc-leido {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.5rem 0.55rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--verde-accion) 35%, transparent);
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--verde-esmeralda) 22%, var(--blanco));
+}
+.kyc-leido__valor {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.kyc-leido__valor--clave {
+  letter-spacing: 0.04em;
+}
+.kyc-campo__origen {
+  font-size: 0.8rem;
+  color: var(--verde-musgo);
+  margin: 0;
+}
+.kyc-campo__origen--corregido {
+  color: color-mix(in srgb, var(--negro-off) 70%, transparent);
+}
+.kyc-btn.kyc-btn--enlinea {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.kyc-doc__llena {
+  font-size: 0.82rem;
+  color: var(--verde-musgo);
+  margin: 0;
+}
 .kyc-opcional {
   font-weight: 500;
   color: color-mix(in srgb, var(--negro-off) 60%, transparent);

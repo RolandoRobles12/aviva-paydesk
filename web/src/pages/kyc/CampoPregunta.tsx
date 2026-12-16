@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { Pregunta } from "../../kyc/tipos";
 import { bancoDeClabe, errorDeCampo } from "../../kyc/validacion";
 
@@ -22,6 +22,23 @@ function Etiqueta({ htmlFor, children, requerida }: { htmlFor?: string; children
   );
 }
 
+/**
+ * De dónde sale una respuesta: leída de un documento (o del contacto que
+ * capturó Aviva), corregida a mano, o todavía sin leer pero con un documento
+ * que la llenaría.
+ */
+export type Origen =
+  | { estado: "leido"; fuente: string }
+  | { estado: "corregido"; fuente: string; valorLeido: unknown }
+  | { estado: "pendiente"; fuente: string };
+
+function mostrarValor(p: Pregunta, v: unknown): string {
+  if (p.tipo === "fecha" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    return new Date(`${v}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" });
+  }
+  return v === undefined || v === null ? "" : String(v);
+}
+
 /** Una pregunta del formulario según su tipo. `mostrarErrores`: después de intentar avanzar. */
 export function CampoPregunta({
   p,
@@ -30,6 +47,7 @@ export function CampoPregunta({
   requerida,
   tipoPersona,
   mostrarErrores,
+  origen,
 }: {
   p: Pregunta;
   valor: unknown;
@@ -37,16 +55,51 @@ export function CampoPregunta({
   requerida: boolean;
   tipoPersona: string | null;
   mostrarErrores: boolean;
+  origen?: Origen;
 }) {
   const id = useId();
+  const [corrigiendo, setCorrigiendo] = useState(false);
   const error =
     mostrarErrores || (typeof valor === "string" && valor.length > 0)
       ? errorDeCampo(p, valor, requerida && mostrarErrores, tipoPersona)
       : null;
   const clase = `kyc-campo${error ? " kyc-campo--error" : ""}`;
+
+  // Lo leído se muestra como dato, no como campo: solo se escribe para corregirlo.
+  if (origen?.estado === "leido" && !corrigiendo && p.tipo !== "personas" && !error) {
+    return (
+      <div className="kyc-campo">
+        <span className="kyc-campo__etiqueta" id={`${id}-l`}>
+          {p.etiqueta}
+        </span>
+        <div className="kyc-leido" aria-labelledby={`${id}-l`}>
+          <span className={`kyc-leido__valor${p.tipo === "rfc" || p.tipo === "curp" || p.tipo === "clabe" ? " kyc-leido__valor--clave" : ""}`}>{mostrarValor(p, valor)}</span>
+          <button type="button" className="kyc-btn kyc-btn--texto" onClick={() => setCorrigiendo(true)}>
+            Corregir
+          </button>
+        </div>
+        <span className="kyc-campo__origen">✓ Lo tomamos de {origen.fuente}.</span>
+      </div>
+    );
+  }
+
+  const nota =
+    origen?.estado === "leido" ? (
+      <span className="kyc-campo__origen">Lo tomamos de {origen.fuente}. Corrígelo solo si está mal.</span>
+    ) : origen?.estado === "corregido" && p.tipo !== "personas" ? (
+      <span className="kyc-campo__origen kyc-campo__origen--corregido">
+        En {origen.fuente} dice «{mostrarValor(p, origen.valorLeido)}».{" "}
+        <button type="button" className="kyc-btn kyc-btn--texto kyc-btn--enlinea" onClick={() => onChange(origen.valorLeido)}>
+          Usar ese
+        </button>
+      </span>
+    ) : origen?.estado === "pendiente" && (valor === undefined || valor === null || valor === "") ? (
+      <span className="kyc-campo__origen">Se llena solo cuando subes {origen.fuente}.</span>
+    ) : null;
   const pie = (
     <>
-      {p.ayuda && !error && <span className="kyc-campo__ayuda">{p.ayuda}</span>}
+      {p.ayuda && !error && !nota && <span className="kyc-campo__ayuda">{p.ayuda}</span>}
+      {nota}
       {error && (
         <span className="kyc-campo__error" id={`${id}-e`}>
           {error}
@@ -74,7 +127,20 @@ export function CampoPregunta({
     );
   }
   if (p.tipo === "personas") {
-    return <ListaPersonas p={p} valor={Array.isArray(valor) ? (valor as Persona[]) : []} onChange={onChange} requerida={requerida} mostrarErrores={mostrarErrores} />;
+    return (
+      <>
+        {origen && (origen.estado !== "pendiente" || !Array.isArray(valor) || !valor.length) && (
+          <p className="kyc-campo__origen">
+            {origen.estado === "pendiente"
+              ? `Se llena solo cuando subes ${origen.fuente}.`
+              : origen.estado === "leido"
+                ? `Lo tomamos de ${origen.fuente}. Revisa y completa lo que falte.`
+                : `Cambiaste lo que leímos de ${origen.fuente}.`}
+          </p>
+        )}
+        <ListaPersonas p={p} valor={Array.isArray(valor) ? (valor as Persona[]) : []} onChange={onChange} requerida={requerida} mostrarErrores={mostrarErrores} />
+      </>
+    );
   }
   if (p.tipo === "opcion") {
     return (

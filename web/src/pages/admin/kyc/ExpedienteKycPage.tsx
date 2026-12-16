@@ -7,7 +7,7 @@ import { Modal } from "../../../components/Modal";
 import { llamar, mensajeError } from "../../../kyc/api";
 import { BarraAvance, SemaforoKyc, fechaCorta } from "../../../kyc/componentes";
 import { FOLIO_VALIDO, nombreTienda } from "../../../kyc/folio";
-import { preguntasAplicables } from "../../../kyc/requisitos";
+import { CONTACTO, mismoValor, preguntasAplicables } from "../../../kyc/requisitos";
 import { bancoDeClabe } from "../../../kyc/validacion";
 import { NOMBRE_ESTADO, NOMBRE_TIPO_PERSONA, type Catalogo, type DocumentoSubido, type EntradaBitacora, type Expediente } from "../../../kyc/tipos";
 import { TONO_ESTADO } from "./ExpedientesKycPage";
@@ -246,8 +246,18 @@ function DatosKyc({ exp, catalogo }: { exp: Expediente; catalogo: Catalogo }) {
     if (Array.isArray(v)) return v.map((p) => Object.values(p as Record<string, unknown>).join(" · ")).join(" / ");
     return String(v);
   };
+  const auto = exp.autollenado ?? {};
+  const fuente = (id: string) => catalogo.documentos.find((d) => d.id === id)?.nombre ?? id;
+  const corregidos = preguntas.filter((p) => auto[p.id] && !mismoValor(exp.respuestas?.[p.id], auto[p.id].valor) && auto[p.id].documento !== CONTACTO);
   return (
     <>
+      {corregidos.length > 0 && (
+        <Notice tono="warn" titulo="Datos que el concesionario cambió">
+          <p>
+            Estos datos no coinciden con lo que se leyó de sus documentos: {corregidos.map((p) => p.etiqueta).join(", ")}. Revisa cuál es el correcto.
+          </p>
+        </Notice>
+      )}
       {exp.comentarioConcesionario && <Notice titulo="Comentario del concesionario">{exp.comentarioConcesionario}</Notice>}
       {[...catalogo.secciones]
         .sort((a, b) => a.orden - b.orden)
@@ -262,6 +272,18 @@ function DatosKyc({ exp, catalogo }: { exp: Expediente; catalogo: Catalogo }) {
                   <dd>
                     {mostrar(exp.respuestas?.[p.id])}
                     {p.tipo === "clabe" && typeof exp.respuestas?.clabe === "string" && ` (${bancoDeClabe(exp.respuestas.clabe).nombre ?? "banco no identificado"})`}
+                    {auto[p.id] &&
+                      (mismoValor(exp.respuestas?.[p.id], auto[p.id].valor) ? (
+                        <span className="adm-datos__origen">
+                          {" "}
+                          · {auto[p.id].documento === CONTACTO ? "Del contacto que capturó Aviva" : `Leído de ${fuente(auto[p.id].documento)}`}
+                        </span>
+                      ) : (
+                        <span className="adm-datos__origen adm-datos__origen--cambio">
+                          {" "}
+                          · Cambiado a mano; {auto[p.id].documento === CONTACTO ? "el contacto que capturó Aviva" : fuente(auto[p.id].documento)} dice «{mostrar(auto[p.id].valor)}»
+                        </span>
+                      ))}
                   </dd>
                 </div>
               ))}

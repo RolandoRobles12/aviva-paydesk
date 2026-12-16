@@ -14,3 +14,11 @@ export {
 } from "../../../functions/src/kyc/catalogo/requirements";
 export { isValidClabe, isValidCurp, isValidRfc } from "../../../functions/src/kyc/reglas/idChecks";
 export { bancoDeClabe } from "../../../functions/src/kyc/reglas/banks";
+export {
+  CONTACTO,
+  DOCUMENTOS_QUE_LLENAN,
+  documentosDePregunta,
+  mismoValor,
+  NOMBRE_FUENTE,
+  preguntasQueLlena,
+} from "../../../functions/src/kyc/catalogo/autollenado";

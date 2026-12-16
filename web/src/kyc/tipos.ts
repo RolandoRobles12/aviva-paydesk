@@ -105,6 +105,8 @@ export interface ExpedienteFila {
 export interface Expediente extends Omit<ExpedienteFila, "nombre"> {
   linkFormulario: string;
   respuestas: Record<string, unknown>;
+  /** Lo que se llenó solo con un documento (functions/src/kyc/catalogo/autollenado.ts). */
+  autollenado?: Record<string, { valor: unknown; documento: string; slotId: string; prioridad: number }>;
   checks: Check[];
   comentarioConcesionario?: string;
   comentarioLegal?: string;
@@ -154,6 +156,8 @@ export interface VistaFormulario {
   actualizacionSlots: string[];
   slotsObservados: string[];
   respuestas: Record<string, unknown>;
+  /** Las respuestas que se llenaron solas: lo leído y de qué documento (o «contacto»). */
+  autollenado: Record<string, { valor: unknown; documento: string }>;
   declaraciones: { veracidad: boolean; privacidad: boolean } | null;
   comentarioLegal: string;
   tokenVenceEl: number;

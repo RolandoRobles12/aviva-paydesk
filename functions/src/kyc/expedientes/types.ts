@@ -2,6 +2,7 @@ import type { Timestamp } from "firebase-admin/firestore";
 import type { TipoPersona } from "../catalogo/types";
 import type { Check, Semaforo } from "../reglas/types";
 import type { ExtraccionCualquiera } from "../ocr/schemas";
+import type { Autollenado } from "../catalogo/autollenado";
 
 /**
  * Un expediente por tienda Construrama (paydesk_kyc_expedientes/{id}), con un
@@ -67,6 +68,8 @@ export interface Expediente {
   formToken: string;
   tokenVenceEl: Timestamp;
   respuestas: Record<string, unknown>;
+  /** Las respuestas que se llenaron solas con un documento (catalogo/autollenado.ts). */
+  autollenado?: Autollenado;
   declaraciones?: { veracidad: boolean; privacidad: boolean; aceptadoEl: Timestamp } | null;
   checks: Check[];
   resumen: Resumen;

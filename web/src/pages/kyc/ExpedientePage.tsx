@@ -1,13 +1,42 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { detallesError, llamar, mensajeError } from "../../kyc/api";
 import { NOMBRE_TIPO_PERSONA, type TipoPersona, type VistaFormulario } from "../../kyc/tipos";
-import { preguntasAplicables, preguntasFaltantes, slotsAplicables, type Respuestas } from "../../kyc/requisitos";
-import { errorDeCampo } from "../../kyc/validacion";
+import {
+  CONTACTO,
+  DOCUMENTOS_QUE_LLENAN,
+  documentosDePregunta,
+  mismoValor,
+  NOMBRE_FUENTE,
+  preguntasAplicables,
+  preguntasFaltantes,
+  preguntasQueLlena,
+  slotsAplicables,
+  type Respuestas,
+  type SlotDocumento,
+} from "../../kyc/requisitos";
+import { bancoDeClabe, errorDeCampo } from "../../kyc/validacion";
 import { Aviso, ListaChecks } from "../../kyc/componentes";
 import { Modal } from "../../components/Modal";
-import { CampoPregunta } from "./CampoPregunta";
+import { CampoPregunta, type Origen } from "./CampoPregunta";
 import { TarjetaDocumento } from "./TarjetaDocumento";
+
+/**
+ * Lo que el navegador tiene contra lo que mandó el servidor: lo que la persona
+ * no ha tocado desde la última respuesta del servidor toma el valor nuevo (un
+ * dato que se llenó solo con un documento); lo que sí cambió se conserva.
+ */
+function fusionar(cliente: Respuestas, base: Respuestas, servidor: Respuestas): Respuestas {
+  const out: Respuestas = { ...cliente };
+  for (const k of new Set([...Object.keys(cliente), ...Object.keys(base), ...Object.keys(servidor)])) {
+    if (!mismoValor(cliente[k], base[k])) continue;
+    if (servidor[k] === undefined) delete out[k];
+    else out[k] = servidor[k];
+  }
+  return out;
+}
+
+type Paso = { tipo: "inicio" } | { tipo: "documentos"; slots: SlotDocumento[] } | { tipo: "seccion"; indice: number } | { tipo: "final" };
 
 const TIPOS: { id: TipoPersona; ayuda: string }[] = [
   { id: "PF", ayuda: "Tú eres el dueño del negocio y facturas a tu nombre." },
@@ -32,10 +61,14 @@ export function ExpedientePage() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [intentoSeguir, setIntentoSeguir] = useState(false);
+  const base = useRef<Respuestas>({});
 
-  const aplicar = useCallback((v: VistaFormulario, conRespuestas = true) => {
+  const aplicar = useCallback((v: VistaFormulario) => {
     setVista(v);
-    if (conRespuestas) setRespuestas(v.respuestas ?? {});
+    const anterior = base.current;
+    const servidor = v.respuestas ?? {};
+    base.current = servidor;
+    setRespuestas((c) => fusionar(c, anterior, servidor));
   }, []);
 
   useEffect(() => {
@@ -46,10 +79,22 @@ export function ExpedientePage() {
 
   const tipo = vista?.tipoPersona ?? null;
   const cat = vista?.catalogo;
+  // Los documentos que llenan el formulario se piden primero, en su propio paso.
+  const primeros = useMemo(
+    () => {
+      if (!cat || !tipo) return [];
+      const ordenSeccion = new Map(cat.secciones.map((x) => [x.id, x.orden]));
+      return slotsAplicables(cat, tipo, respuestas)
+        .filter((s) => DOCUMENTOS_QUE_LLENAN.has(s.documento.id) && !s.documento.porPersona)
+        .sort((a, b) => (ordenSeccion.get(a.documento.seccion) ?? 0) - (ordenSeccion.get(b.documento.seccion) ?? 0) || a.documento.orden - b.documento.orden);
+    },
+    [cat, tipo, respuestas],
+  );
   const secciones = useMemo(() => {
     if (!cat || !tipo) return [];
     const preguntas = preguntasAplicables(cat, tipo, respuestas);
-    const slots = slotsAplicables(cat, tipo, respuestas);
+    const enPrimeros = new Set(primeros.map((s) => s.slotId));
+    const slots = slotsAplicables(cat, tipo, respuestas).filter((s) => !enPrimeros.has(s.slotId));
     return [...cat.secciones]
       .sort((a, b) => a.orden - b.orden)
       .map((s) => ({
@@ -58,7 +103,7 @@ export function ExpedientePage() {
         slots: slots.filter((x) => x.documento.seccion === s.id).sort((a, b) => a.documento.orden - b.documento.orden),
       }))
       .filter((s) => s.preguntas.length || s.slots.length);
-  }, [cat, tipo, respuestas]);
+  }, [cat, tipo, respuestas, primeros]);
 
   if (errorCarga) {
     return (
@@ -72,7 +117,32 @@ export function ExpedientePage() {
   if (!vista || !cat) return <p className="page-message">Abriendo tu expediente...</p>;
 
   const docs = new Map(vista.documentos.map((d) => [d.slotId, d]));
-  const actualizar = (v: VistaFormulario) => aplicar(v, false);
+  const actualizar = (v: VistaFormulario) => aplicar(v);
+  const nombreDoc = (id: string) => NOMBRE_FUENTE[id] ?? `tu ${cat.documentos.find((d) => d.id === id)?.nombre ?? "documento"}`;
+  const slotsVigentes = tipo ? slotsAplicables(cat, tipo, respuestas) : [];
+  function origenDe(preguntaId: string): Origen | undefined {
+    const a = vista!.autollenado?.[preguntaId];
+    if (a) {
+      return mismoValor(respuestas[preguntaId], a.valor)
+        ? { estado: "leido", fuente: nombreDoc(a.documento) }
+        : { estado: "corregido", fuente: nombreDoc(a.documento), valorLeido: a.valor };
+    }
+    // Un documento que lo llenaría y que todavía no se sube.
+    const fuente = documentosDePregunta(preguntaId).find((d) => d !== CONTACTO && slotsVigentes.some((s) => s.slotId === d) && !docs.has(d));
+    return fuente ? { estado: "pendiente", fuente: nombreDoc(fuente) } : undefined;
+  }
+  function cambiar(preguntaId: string, v: unknown) {
+    setRespuestas((r) => {
+      const n = { ...r, [preguntaId]: v };
+      // Escribir la CLABE llena el banco, si el banco está vacío o era el de la CLABE anterior.
+      if (preguntaId === "clabe") {
+        const nuevo = typeof v === "string" && v.replace(/\D/g, "").length >= 3 ? bancoDeClabe(v.replace(/\D/g, "")).nombre : null;
+        const previo = typeof r.clabe === "string" && r.clabe.length >= 3 ? bancoDeClabe(r.clabe.replace(/\D/g, "")).nombre : null;
+        if (nuevo && (!r.banco || r.banco === previo)) n.banco = nuevo;
+      }
+      return n;
+    });
+  }
   const quitar = async (slotId: string) => actualizar(await llamar<VistaFormulario>("kycEliminarDocumento", { token, slotId }));
 
   async function guardar(extra: { tipoPersona?: TipoPersona; declaraciones?: { veracidad: boolean; privacidad: boolean } } = {}): Promise<boolean> {
@@ -80,7 +150,7 @@ export function ExpedientePage() {
     setGuardando(true);
     setError(null);
     try {
-      aplicar(await llamar<VistaFormulario>("kycGuardarFormulario", { token, respuestas, ...extra }), !extra.tipoPersona);
+      aplicar(await llamar<VistaFormulario>("kycGuardarFormulario", { token, respuestas, ...extra }));
       return true;
     } catch (err) {
       setError(mensajeError(err));
@@ -118,10 +188,18 @@ export function ExpedientePage() {
     );
   }
 
-  const total = secciones.length + 2;
-  const enInicio = paso === 0 || !tipo;
-  const enFinal = !enInicio && paso === total - 1;
-  const seccion = !enInicio && !enFinal ? secciones[paso - 1] : null;
+  const pasos: Paso[] = [
+    { tipo: "inicio" },
+    ...(primeros.length ? [{ tipo: "documentos" as const, slots: primeros }] : []),
+    ...secciones.map((_, indice) => ({ tipo: "seccion" as const, indice })),
+    { tipo: "final" },
+  ];
+  const total = pasos.length;
+  const actual = tipo ? pasos[Math.min(paso, total - 1)] : pasos[0];
+  const enInicio = actual.tipo === "inicio";
+  const enFinal = actual.tipo === "final";
+  const enDocumentos = actual.tipo === "documentos" ? actual : null;
+  const seccion = actual.tipo === "seccion" ? secciones[actual.indice] : null;
   const erroresSeccion = seccion
     ? seccion.preguntas.filter((p) => p.tipo !== "personas" && errorDeCampo(p, respuestas[p.id], p.requerida, tipo)).length
     : 0;
@@ -144,7 +222,7 @@ export function ExpedientePage() {
       <div>
         <div className="kyc-avance__fila">
           <span>{tipo ? `Paso ${Math.min(paso, total - 1) + 1} de ${total}` : "Primer paso"}</span>
-          <span>{enInicio ? "Tipo de persona" : enFinal ? "Revisar y enviar" : seccion?.titulo}</span>
+          <span>{enInicio ? "Tipo de persona" : enFinal ? "Revisar y enviar" : enDocumentos ? "Tus documentos" : seccion?.titulo}</span>
         </div>
         <div className="kyc-avance__pista">
           <div className="kyc-avance__relleno" style={{ width: `${tipo ? Math.round(((paso + 1) / total) * 100) : 0}%` }} />
@@ -180,6 +258,27 @@ export function ExpedientePage() {
         </section>
       )}
 
+      {enDocumentos && (
+        <section className="kyc-card">
+          <div>
+            <h2>Empieza con tus documentos</h2>
+            <p className="kyc-texto-suave">
+              Al subirlos leemos tus datos y llenamos el formulario por ti. En los siguientes pasos solo revisas que estén bien y completas lo que falte. Si prefieres
+              escribirlos a mano, puedes seguir sin subirlos.
+            </p>
+            <p className="kyc-texto-suave">PDF o foto clara (sin reflejos, con las cuatro esquinas).</p>
+          </div>
+          {enDocumentos.slots.map((s) => {
+            const aplicables = new Map(preguntasAplicables(cat, tipo!, respuestas).map((q) => [q.id, q.etiqueta]));
+            const llena = preguntasQueLlena(s.documento.id)
+              .map((id) => aplicables.get(id))
+              .filter(Boolean)
+              .join(", ");
+            return <TarjetaDocumento key={s.slotId} token={token} slot={s} doc={docs.get(s.slotId)} editable onCambio={actualizar} onQuitar={quitar} llena={llena || undefined} />;
+          })}
+        </section>
+      )}
+
       {seccion && (
         <section className="kyc-card">
           <div>
@@ -194,7 +293,8 @@ export function ExpedientePage() {
               requerida={p.requerida}
               tipoPersona={tipo}
               mostrarErrores={intentoSeguir}
-              onChange={(v) => setRespuestas((r) => ({ ...r, [p.id]: v }))}
+              origen={origenDe(p.id)}
+              onChange={(v) => cambiar(p.id, v)}
             />
           ))}
           {seccion.slots.length > 0 && (
@@ -212,7 +312,17 @@ export function ExpedientePage() {
       )}
 
       {enFinal && (
-        <Enviar vista={vista} token={token} respuestas={respuestas} onCambio={(v) => aplicar(v)} guardar={guardar} irA={setPaso} secciones={secciones.map((s) => s.titulo)} />
+        <Enviar
+          vista={vista}
+          token={token}
+          respuestas={respuestas}
+          onCambio={(v) => aplicar(v)}
+          guardar={guardar}
+          irA={setPaso}
+          secciones={pasos.flatMap((x, i) =>
+            x.tipo === "seccion" ? [{ titulo: secciones[x.indice].titulo, paso: i }] : x.tipo === "documentos" ? [{ titulo: "Tus documentos", paso: i }] : [],
+          )}
+        />
       )}
 
       {error && <Aviso tono="error">{error}</Aviso>}
@@ -263,7 +373,7 @@ function Enviar({
   onCambio: (v: VistaFormulario) => void;
   guardar: (x?: { declaraciones?: { veracidad: boolean; privacidad: boolean } }) => Promise<boolean>;
   irA: (paso: number) => void;
-  secciones: string[];
+  secciones: { titulo: string; paso: number }[];
 }) {
   const cat = vista.catalogo;
   const tipo = vista.tipoPersona!;
@@ -315,9 +425,9 @@ function Enviar({
               ))}
           </ul>
           <div className="kyc-acciones">
-            {secciones.map((s, i) => (
-              <button key={s} type="button" className="kyc-btn kyc-btn--texto" onClick={() => irA(i + 1)}>
-                {s}
+            {secciones.map((s) => (
+              <button key={s.paso} type="button" className="kyc-btn kyc-btn--texto" onClick={() => irA(s.paso)}>
+                {s.titulo}
               </button>
             ))}
           </div>

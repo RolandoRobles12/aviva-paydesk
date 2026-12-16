@@ -418,7 +418,8 @@ async function subir(expedienteId: string, g: DocumentoAGuardar, ctx: ContextoBo
       return `📥 Guardé *${doc.nombre}*. No pude leerlo en automático; Legal lo revisará.`;
     if (errores.length)
       return [`⚠️ Guardé *${doc.nombre}*, pero encontramos esto:`, errores.join("\n"), "Si puedes, mándalo de nuevo por aquí."].join("\n\n");
-    return [`✅ Guardé *${doc.nombre}* en tu expediente.`, ...(avisos.length ? [avisos.join("\n")] : [])].join("\n\n");
+    const llenados = final.datosLlenados.length ? [`Con él llené en tu formulario: ${final.datosLlenados.join(", ")}. Si algo quedó mal, lo puedes corregir desde tu enlace.`] : [];
+    return [`✅ Guardé *${doc.nombre}* en tu expediente.`, ...(avisos.length ? [avisos.join("\n")] : []), ...llenados].join("\n\n");
   } catch (err) {
     if (err instanceof ArchivosInvalidosError || err instanceof SlotInvalidoError)
       return `No pude guardar *${doc.nombre}*: ${err.message}`;

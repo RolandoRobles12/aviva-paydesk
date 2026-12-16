@@ -10,6 +10,7 @@ import type { DocumentoSubido, Expediente } from "./expedientes/types";
 import { aviso } from "./reglas/types";
 import { cargarOcrConfig, extraerDocumento, LecturaNoDisponibleError } from "./ocr/extract";
 import { alertar } from "../notificaciones/alertas";
+import { autollenarDesdeDocumento } from "./expedientes/autollenar";
 
 export class SlotInvalidoError extends Error {}
 
@@ -30,7 +31,7 @@ export async function procesarSubida(p: {
   archivo: { fileName: string; mimeType: string; buffer: Buffer };
   actor: Actor;
   catalogo?: Catalogo;
-}): Promise<DocumentoSubido> {
+}): Promise<DocumentoSubido & { datosLlenados: string[] }> {
   const catalogo = p.catalogo ?? (await cargarCatalogo());
   if (!p.exp.tipoPersona) throw new SlotInvalidoError("Primero elige el tipo de persona.");
   const slot = slotsAplicables(catalogo, p.exp.tipoPersona, p.exp.respuestas ?? {}).find(
@@ -120,12 +121,31 @@ export async function procesarSubida(p: {
     }
   }
   // Solo si esta subida sigue siendo la vigente (otra más reciente gana).
-  await db.runTransaction(async (tx) => {
+  const vigente = await db.runTransaction(async (tx) => {
     const cur = (await tx.get(docRef)).data() as DocumentoSubido | undefined;
-    if (cur?.archivo.path !== path) return;
+    if (cur?.archivo.path !== path) return false;
     tx.update(docRef, { estado: final.estado, ocr: final.ocr, checks: final.checks });
+    return true;
   });
+  // Lo leído llena las preguntas que le tocan (el concesionario solo corrige).
+  let datosLlenados: string[] = [];
+  if (vigente && final.estado === "leido" && !slot.personaNombre) {
+    try {
+      const ids = await autollenarDesdeDocumento({
+        expedienteId: p.expedienteId,
+        catalogo,
+        documento: slot.documento,
+        slotId: p.slotId,
+        extraido: final.ocr?.extraido,
+        actor: p.actor,
+      });
+      datosLlenados = ids.map((id) => catalogo.preguntas.find((q) => q.id === id)?.etiqueta ?? id);
+    } catch (err) {
+      // Sin autollenado el concesionario escribe el dato: no se pierde la subida.
+      await alertar("ocr", "No se pudieron llenar las respuestas con un documento KYC", err);
+    }
+  }
   await reevaluarExpediente(p.expedienteId, catalogo);
   await expRef.update({ actualizadoEl: FieldValue.serverTimestamp() });
-  return final;
+  return { ...final, datosLlenados };
 }
