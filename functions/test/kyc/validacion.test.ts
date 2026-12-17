@@ -32,7 +32,17 @@ describe("valido", () => {
       "Faltan 1 dato(s) por capturar: Giro.",
       "La CLABE no es válida.",
       "Opinión de cumplimiento del SAT: La opinión salió negativa.",
-      "Acta constitutiva: no se pudo leer en automático; Legal debe revisarlo.",
+      "Acta constitutiva: No se pudo leer en automático; Legal debe revisarlo.",
     ]);
+  });
+});
+
+describe("valido de cada documento", () => {
+  it("aprobado por Legal o leído sin errores", async () => {
+    const { motivosDocumento } = await import("../../src/kyc/expedientes/evaluate");
+    expect(motivosDocumento({ estado: "leido", checks: [aviso("a", "Aviso para Legal")] })).toEqual([]);
+    expect(motivosDocumento({ estado: "aprobado", checks: [error("x", "Ya no cuenta")] })).toEqual([]);
+    expect(motivosDocumento({ estado: "rechazado", checks: [] })).toEqual(["Legal pidió corregirlo."]);
+    expect(motivosDocumento({ estado: "leido", checks: [error("antiguedad", "Es de hace 4 meses.")] })).toEqual(["Es de hace 4 meses."]);
   });
 });

@@ -59,14 +59,22 @@ export function validacion(p: {
   if (p.faltanPreguntas.length)
     motivos.push(`Faltan ${p.faltanPreguntas.length} dato(s) por capturar: ${lista(p.faltanPreguntas)}.`);
   for (const c of p.expChecks) if (c.nivel === "error") motivos.push(c.mensaje);
-  for (const { nombre, doc } of p.docs) {
-    if (doc.estado === "aprobado") continue;
-    if (doc.estado === "rechazado") motivos.push(`${nombre}: Legal pidió corregirlo.`);
-    else if (doc.estado === "procesando") motivos.push(`${nombre}: se está leyendo.`);
-    else if (doc.estado === "lectura_manual") motivos.push(`${nombre}: no se pudo leer en automático; Legal debe revisarlo.`);
-    for (const c of doc.checks ?? []) if (c.nivel === "error") motivos.push(`${nombre}: ${c.mensaje}`);
-  }
+  for (const { nombre, doc } of p.docs) for (const m of motivosDocumento(doc)) motivos.push(`${nombre}: ${m}`);
   return { valido: motivos.length === 0, motivos };
+}
+
+/**
+ * Why one document is not valid (empty when it is): Legal approved it, or it was read
+ * and no rule found an error. Stored on each document as `valido` / `motivosInvalido`.
+ */
+export function motivosDocumento(doc: Pick<DocumentoSubido, "estado" | "checks">): string[] {
+  if (doc.estado === "aprobado") return [];
+  const motivos: string[] = [];
+  if (doc.estado === "rechazado") motivos.push("Legal pidió corregirlo.");
+  else if (doc.estado === "procesando") motivos.push("Se está leyendo.");
+  else if (doc.estado === "lectura_manual") motivos.push("No se pudo leer en automático; Legal debe revisarlo.");
+  for (const c of doc.checks ?? []) if (c.nivel === "error") motivos.push(c.mensaje);
+  return motivos;
 }
 
 /**
@@ -96,8 +104,14 @@ export async function reevaluarExpediente(
     const def = defs.get(doc.documentoId);
     if (!def) continue;
     const checks = checksDeDocumento(def, doc, exp, overrides);
-    if (JSON.stringify(checks) !== JSON.stringify(doc.checks ?? [])) {
-      batch.update(ref.collection("documentos").doc(slotId), { checks });
+    const motivosInvalido = motivosDocumento({ ...doc, checks });
+    const valido = motivosInvalido.length === 0;
+    if (
+      JSON.stringify(checks) !== JSON.stringify(doc.checks ?? []) ||
+      doc.valido !== valido ||
+      JSON.stringify(doc.motivosInvalido ?? null) !== JSON.stringify(motivosInvalido)
+    ) {
+      batch.update(ref.collection("documentos").doc(slotId), { checks, valido, motivosInvalido });
       doc.checks = checks;
     }
   }

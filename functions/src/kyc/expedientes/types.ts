@@ -147,6 +147,10 @@ export interface DocumentoSubido {
     leidoEl?: Timestamp;
   } | null;
   checks: Check[];
+  /** Approved by Legal, or read with no error (see motivosDocumento() in evaluate.ts). */
+  valido?: boolean;
+  /** Why it is not valid, in words (empty when it is). */
+  motivosInvalido?: string[];
   revision?: { decision: "aprobado" | "rechazado"; motivo?: string; por: string; el: Timestamp } | null;
   driveArchivoId?: string;
 }
