@@ -485,7 +485,7 @@ Cada regla es `error` (rojo, se le muestra al concesionario para que corrija) o 
 - `motivosInvalido` lista, en palabras, por qué no es válido.
 - `resumen` trae los conteos y el `semaforo`: rojo si hay errores o rechazos, amarillo si falta algo o hay avisos, verde si está todo.
 
-`reevaluarExpediente` recalcula `valido` en cada cambio; los expedientes anteriores lo reciben en la primera vuelta de `kycDiario`.
+Cada documento (`documentos/{slotId}`) también lleva `valido` y `motivosInvalido`: es válido si Legal lo aprobó, o si se leyó y ninguna regla marcó error. La guía campo por campo está en `docs/kyc-firestore.md`. `reevaluarExpediente` recalcula `valido` en cada cambio; los expedientes anteriores lo reciben en la primera vuelta de `kycDiario`.
 
 `/admin/expedientes` (cualquier admin) muestra el semáforo de cada expediente. En el detalle se ve cada documento con lo que se leyó y lo que dijeron las reglas; se aprueba o rechaza con un motivo que el concesionario lee. "Devolver" le manda un correo con lo que hay que corregir y solo le deja reemplazar eso. Al aprobar, los documentos se guardan en la carpeta de la tienda en Drive (`KYC_DRIVE_CARPETA_RAIZ`, una carpeta por tienda con `KYC/` y `Convenio/`); la cuenta de servicio de las funciones necesita acceso de editor a esa carpeta. La carpeta se llama «Tequila» mientras la tienda no tiene folio y «0046 Tequila» con folio; una vez creada se reutiliza por su id y, al asignar el folio, se renombra (nunca se crea otra). Los archivos ya guardados conservan su nombre; los que se guarden después llevan el folio.
 
