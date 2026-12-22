@@ -80,10 +80,17 @@ const PALABRAS_GENERICAS = new Set([
   "consumidor",
   "final",
   "caja",
+  // La cuenta con que algunas tiendas registran las ventas a crédito de
+  // Aviva ("PROYECTOS AVIVA", "CREDITO AVIVA"): no es otra persona.
+  "aviva",
+  "proyecto",
+  "proyectos",
+  "credito",
+  "creditos",
 ]);
 
 /** Las que distinguen un nombre genérico de, por ejemplo, "Cliente Juan". */
-const NUCLEO_GENERICO = new Set(["publico", "mostrador", "mostr", "cliente", "clientes", "contado", "varios", "consumidor"]);
+const NUCLEO_GENERICO = new Set(["publico", "mostrador", "mostr", "cliente", "clientes", "contado", "varios", "consumidor", "aviva"]);
 
 /**
  * El nombre es de los que ponen las tiendas cuando no capturan al cliente,
@@ -138,8 +145,12 @@ const ABREVIATURAS: Record<string, string> = {
   prz: "perez",
 };
 
-/** Partículas que no distinguen a nadie ("de la Cruz", "Vda. de"). */
-const PARTICULAS = new Set(["de", "del", "la", "las", "los", "y", "vda", "viuda"]);
+/**
+ * Partículas que no distinguen a nadie ("de la Cruz", "Vda. de"), y
+ * "Aviva", que algunas tiendas le agregan al nombre del cliente para marcar
+ * la venta a crédito ("RUFINA FUENTES ALAVEZ AVIVA").
+ */
+const PARTICULAS = new Set(["de", "del", "la", "las", "los", "y", "vda", "viuda", "aviva"]);
 
 function palabrasDeNombre(nombre: string): string[] {
   return normalizar(nombre)
@@ -226,33 +237,60 @@ export function montoCuadra(capturado: number, total: number): boolean {
 }
 
 /**
- * Señales que no son alteración: una diferencia de centavos entre la suma
- * de las partidas y el total es redondeo de precios con IVA. La suma la
- * revisa `partidasCuadran` con sus cifras; esto es respaldo por si el modelo
- * la reporta como señal de todos modos.
+ * Señales que son solo cuentas ("las partidas suman X y el total es Y", "el
+ * subtotal no coincide con la suma", "el IVA corresponde a otro subtotal"):
+ * las revisa `partidasCuadran` con las cifras, con su tolerancia. El modelo
+ * a veces las reporta como alteración de todos modos, y una diferencia de
+ * un peso o de centavos no debe mandar un documento a revisión. Si la señal
+ * habla de algo visible en el papel (otra tipografía, una cifra sobrescrita,
+ * un parche), no es solo una cuenta y se queda.
  */
-function esSoloRedondeo(senal: string): boolean {
+function esSoloCuentas(senal: string): boolean {
   const t = normalizar(senal);
   return (
-    /\bcentavos?\b/.test(t) &&
-    /\b(suma|sumas|suman|partidas|importes|redondeo)\b/.test(t) &&
-    !/\b(tipografia|fuente|alinea\w*|recort\w*|parche\w*|editad\w*|sobrepuest\w*|borrad\w*|tachad\w*|instruccion\w*)\b/.test(t)
+    /\b(suma|sumas|suman|sumando|partidas|importes|subtotal|iva|impuestos?)\b/.test(t) &&
+    /\b(centavos?|redondeo|coincide|coinciden|corresponde|difiere\w*|diferencia|suman|resulta)\b/.test(t) &&
+    !/\b(tipografia\w*|fuentes?|alinea\w*|recort\w*|parche\w*|editad\w*|edicion|sobrepuest\w*|sobrescrit\w*|encimad\w*|borrad\w*|tachad\w*|raspad\w*|corrector|instruccion\w*|captura|pantalla|plantilla|montaje)\b/.test(t)
   );
 }
 
-/** Las partidas suman el total, salvo centavos de redondeo. */
-function partidasCuadran(a: Pick<AnalisisDocumento, "sumaPartidas" | "montoTotal" | "montoEnLetra">): {
+/**
+ * Cuánto puede el total pasarse de lo que suman las partidas antes de ir a
+ * revisión: 5%. Las diferencias chicas son redondeo de precios con IVA, un
+ * flete o maniobra sin desglosar, o un dígito mal leído, y revisarlas solo
+ * frena a las tiendas. Quien altera un total para financiar de más lo cambia
+ * mucho más que eso (7,970 → 8,970 es 12%).
+ */
+const TOLERANCIA_PARTIDAS = 0.05;
+
+/**
+ * El total (o el subtotal, si el IVA va aparte) no está inflado sobre la
+ * suma de las partidas. Solo se revisa hacia arriba: si las partidas suman
+ * más que el total (un descuento sin desglosar), a Aviva no le cuesta nada.
+ */
+function partidasCuadran(
+  a: Pick<AnalisisDocumento, "sumaPartidas" | "subtotal" | "montoTotal" | "montoEnLetra" | "totalesTickets">,
+): {
   ok: boolean;
   detalle: string;
 } {
+  // Con varios tickets en un archivo no hay una sola lista de partidas.
+  if (a.totalesTickets.length > 1) return { ok: true, detalle: "" };
   const total = a.montoTotal ?? a.montoEnLetra;
-  if (a.sumaPartidas == null || total == null || igualMonto(a.sumaPartidas, total)) {
-    return { ok: true, detalle: "" };
-  }
+  const [contra, nombre] = a.subtotal != null ? [a.subtotal, "el subtotal"] : [total, "el total del documento"];
+  if (a.sumaPartidas == null || contra == null) return { ok: true, detalle: "" };
+  const deMas = contra - a.sumaPartidas;
+  if (deMas <= Math.max(1.01, a.sumaPartidas * TOLERANCIA_PARTIDAS)) return { ok: true, detalle: "" };
   return {
     ok: false,
-    detalle: `Las partidas suman ${PESOS.format(a.sumaPartidas)}, pero el total del documento es ${PESOS.format(total)}.`,
+    detalle: `Las partidas suman ${PESOS.format(a.sumaPartidas)}, pero ${nombre} es ${PESOS.format(contra)} (${Math.round((deMas / a.sumaPartidas) * 100)}% más).`,
   };
+}
+
+/** La suma de los totales cuando el archivo trae varios tickets de la misma compra. */
+function sumaTickets(a: Pick<AnalisisDocumento, "totalesTickets">): number | null {
+  if (a.totalesTickets.length < 2) return null;
+  return Math.round(a.totalesTickets.reduce((s, n) => s + n, 0) * 100) / 100;
 }
 
 const DIA_MS = 86_400_000;
@@ -330,6 +368,8 @@ export interface ContextoValidacion {
   cliente: string | null;
   /** Cotización: monto total que capturó la tienda. */
   montoDeclarado?: number | null;
+  /** Crédito aprobado del deal: la tienda puede capturarlo como total cuando el cliente pone la diferencia. */
+  montoAprobado?: number | null;
   /** Comprobante: fecha de entrega que capturó la tienda (YYYY-MM-DD). */
   fechaDeclarada?: string | null;
   /** El mismo archivo ya se había subido a otra solicitud. */
@@ -383,11 +423,18 @@ export function validarAnalisis(ctx: ContextoValidacion): {
 
     if (tipo === "cotizacion" && ctx.montoDeclarado != null && ctx.montoDeclarado > 0) {
       const m = ctx.montoDeclarado;
+      const tickets = sumaTickets(a);
+      const leido = tickets ?? a.montoTotal ?? a.montoEnLetra;
+      // La tienda capturó el crédito aprobado y el documento es por más: el
+      // cliente pone la diferencia. Aviva financia lo aprobado, no de más.
+      const esElCredito =
+        ctx.montoAprobado != null && ctx.montoAprobado > 0 && igualMonto(m, ctx.montoAprobado) && leido != null && leido >= m;
       const hay =
+        esElCredito ||
         (a.montoTotal != null && montoCuadra(m, a.montoTotal)) ||
         (a.montoEnLetra != null && montoCuadra(m, a.montoEnLetra)) ||
+        (tickets != null && montoCuadra(m, tickets)) ||
         a.montos.some((n) => igualMonto(n, m));
-      const leido = a.montoTotal ?? a.montoEnLetra;
       add(
         "monto",
         hay,
@@ -406,6 +453,14 @@ export function validarAnalisis(ctx: ContextoValidacion): {
         "revision",
         "El comprobante tiene firma.",
         "No se ve la firma del cliente en el comprobante.",
+      );
+      const pendientes = a.pendientesEntrega.filter((p) => p.trim());
+      add(
+        "pendiente",
+        pendientes.length === 0,
+        "revision",
+        "No hay material pendiente de entregar.",
+        `El documento indica material pendiente de entregar: ${pendientes.map((p) => `“${p}”`).join(", ")}.`,
       );
       if (ctx.fechaDeclarada) {
         const f = revisarFechaEntrega(
@@ -467,7 +522,7 @@ export function validarAnalisis(ctx: ContextoValidacion): {
       }
     }
 
-    const senales = a.senalesAlteracion.filter((s) => !esSoloRedondeo(s));
+    const senales = a.senalesAlteracion.filter((s) => !esSoloCuentas(s));
     const suma = partidasCuadran(a);
     if (!suma.ok) senales.push(suma.detalle);
     add(

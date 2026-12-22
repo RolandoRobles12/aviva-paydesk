@@ -12,15 +12,20 @@ export interface VerificacionDocumento {
     /** Comprobante: quien recibió, si lo escribió junto a su firma. */
     nombreRecibe?: string | null;
     montoTotal?: number | null;
+    /** El total de cada ticket, si el archivo trae varios de la misma compra. */
+    totalesTickets?: number[];
     /** El total escrito con letra, como número. */
     montoEnLetra?: number | null;
     sumaPartidas?: number | null;
+    subtotal?: number | null;
     fechas?: string[];
     /** Comprobante: cuándo se entregó, si el documento lo dice. */
     fechaEntrega?: string | null;
     tieneFirma?: boolean | null;
     /** Sello de "Entregado", firma de recibido: una nota de venta que sirve de comprobante. */
     evidenciaEntrega?: boolean | null;
+    /** Comprobante: notas de material que falta por entregar. */
+    pendientesEntrega?: string[];
     observaciones?: string;
   };
   revisadoEn: string;

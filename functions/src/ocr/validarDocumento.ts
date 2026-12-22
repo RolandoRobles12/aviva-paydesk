@@ -105,6 +105,8 @@ export async function validarDocumento(params: {
   cliente?: string | null;
   file: { fileName: string; buffer: Buffer; mimeType?: string };
   montoDeclarado?: number | null;
+  /** Crédito aprobado del deal (ver `ContextoValidacion.montoAprobado`). */
+  montoAprobado?: number | null;
   fechaDeclarada?: string | null;
   esAdmin?: boolean;
   noRechazar?: boolean;
@@ -150,6 +152,7 @@ export async function validarDocumento(params: {
     analisis,
     cliente,
     montoDeclarado: params.montoDeclarado,
+    montoAprobado: params.montoAprobado,
     fechaDeclarada: params.fechaDeclarada,
     duplicadoEn,
   });

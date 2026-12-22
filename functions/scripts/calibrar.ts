@@ -12,13 +12,14 @@
  *
  * La carpeta lleva los archivos y un `esperado.csv` con encabezado:
  *
- *   archivo,tipo,esperado,monto,fecha,cliente
- *   cot-001.pdf,cotizacion,aceptar,11600,,Juan Pérez López
- *   comp-007.jpg,comprobante,revision,,2025-03-12,Ana Ruiz
- *   selfie.jpg,cotizacion,rechazar,5000,,Ana Ruiz
+ *   archivo,tipo,esperado,monto,fecha,cliente,aprobado
+ *   cot-001.pdf,cotizacion,aceptar,11600,,Juan Pérez López,12000
+ *   comp-007.jpg,comprobante,revision,,2025-03-12,Ana Ruiz,
+ *   selfie.jpg,cotizacion,rechazar,5000,,Ana Ruiz,
  *
  * `esperado` es lo que debería pasar: aceptar, revision o rechazar. Deja
- * vacíos monto/fecha si no aplican. Escribe `resultados.csv` en la misma
+ * vacíos monto/fecha si no aplican; `aprobado` (el crédito aprobado) es
+ * opcional. Escribe `resultados.csv` en la misma
  * carpeta, con lo que leyó Claude y los motivos de cada documento.
  *
  * Cada documento es una llamada real a la API (cuesta centavos). Los
@@ -65,7 +66,7 @@ async function main() {
   const modelo: ModeloOcr = modeloArg === "haiku" ? "haiku" : "sonnet";
   const casos = leerCsv(join(carpeta, "esperado.csv"));
   const salida: string[] = [
-    "archivo,tipo,esperado,obtenido,acierto,motivos,tipo_detectado,total_leido,cliente_leido,fechas_leidas,firma,entrega,alteraciones",
+    "archivo,tipo,esperado,obtenido,acierto,motivos,tipo_detectado,total_leido,cliente_leido,fechas_leidas,firma,entrega,pendientes,alteraciones",
   ];
   const matriz: Record<string, Record<string, number>> = {};
   let aciertos = 0;
@@ -88,6 +89,7 @@ async function main() {
         analisis: datos,
         cliente: c.cliente || null,
         montoDeclarado: c.monto ? Number(c.monto) : null,
+        montoAprobado: c.aprobado ? Number(c.aprobado) : null,
         fechaDeclarada: c.fecha || null,
       });
       obtenido = r.estado === "aprobado" ? "aceptar" : r.estado === "revisar" ? "revision" : "rechazar";
@@ -106,7 +108,8 @@ async function main() {
       [
         c.archivo, tipo, esperado, obtenido, acierto ? "si" : "no", motivos,
         datos?.tipoDetectado, datos?.montoTotal, datos?.nombreCliente,
-        datos?.fechas.join(" "), datos?.tieneFirma, datos?.evidenciaEntrega, datos?.senalesAlteracion.join("; "),
+        datos?.fechas.join(" "), datos?.tieneFirma, datos?.evidenciaEntrega,
+        datos?.pendientesEntrega.join("; "), datos?.senalesAlteracion.join("; "),
       ].map(csv).join(","),
     );
   }
