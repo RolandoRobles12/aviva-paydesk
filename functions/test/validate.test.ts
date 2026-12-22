@@ -400,6 +400,26 @@ describe("tickets de envío y otros casos que caían en revisión sin motivo", (
     expect(fallidas(r)).toEqual(["alteracion"]);
   });
 
+  it("un sello de entrega meses antes que el documento es mala lectura, no otra fecha", () => {
+    // Construrama ZAP: factura del 21/12/2026, sello "22/DIC/26" leído como 22/01/2026.
+    const miriam = { fechas: ["2026-12-21", "2026-12-21", "2026-01-22"], fechaEntrega: "2026-01-22" };
+    expect(revisarFechaEntrega(miriam, "2026-12-22", "2026-12-22").ok).toBe(true);
+    // Construrama JAL: nota del 08/12/2026, fechador en "10 DIC 2025".
+    const daniel = { fechas: ["2026-12-08", "2025-12-10"], fechaEntrega: "2025-12-10" };
+    expect(revisarFechaEntrega(daniel, "2026-12-21", "2026-12-22").ok).toBe(true);
+    // Un sello que sí es posible (días después de la venta) se sigue respetando.
+    const posible = { fechas: ["2026-12-08", "2026-12-10"], fechaEntrega: "2026-12-10" };
+    expect(revisarFechaEntrega(posible, "2026-12-21", "2026-12-22").ok).toBe(false);
+    // Y si lo único que hay es el sello, no hay con qué compararlo.
+    expect(revisarFechaEntrega({ fechas: ["2026-01-22"], fechaEntrega: "2026-01-22" }, "2026-12-22", "2026-12-22").ok).toBe(false);
+  });
+
+  it("el teléfono, el número de cliente o el RFC pegados al nombre no cuentan como otras palabras", () => {
+    expect(nombreCoincide("JUAN SALVADOR GONZALEZ RODRIGUEZ AVIVA 5511607392 XAXX-010101-000", "Juan Salvador Gonzalez Rodriguez")).toBe(true);
+    expect(nombreCoincide("MARIA VICTORINA HERNANDEZ MARTINE Z NUM:25634", "Maria Victorina Hernandez Martinez")).toBe(true);
+    expect(nombreCoincide("PEDRO RUIZ 5511607392", "Juan Salvador Gonzalez Rodriguez")).toBe(false);
+  });
+
   it("la tienda puede capturar el crédito aprobado cuando el cliente pone la diferencia", () => {
     // Construrama IXT: capturó 20,000 (el crédito) por una cotización de 22,000.
     const cot = { ...base, nombreCliente: "SERGIO SEGUNDO GUZMAN", montoTotal: 22000, montos: [22000] };

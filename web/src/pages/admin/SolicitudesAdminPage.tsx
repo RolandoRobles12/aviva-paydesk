@@ -404,6 +404,7 @@ export function SolicitudesAdminPage() {
             <DealsTable
               mostrarVerificacion
               permitirCorregir
+              verDocumentos
               deals={conVerificacion}
               labels={datos.labels}
               rolloutPorTienda={rolloutPorTienda}

@@ -155,6 +155,9 @@ const PARTICULAS = new Set(["de", "del", "la", "las", "los", "y", "vda", "viuda"
 function palabrasDeNombre(nombre: string): string[] {
   return normalizar(nombre)
     .split(" ")
+    // Lo que viene pegado al nombre y no es nombre: el teléfono, el número
+    // de cliente ("NUM:25634") o el RFC genérico (XAXX-010101-000).
+    .filter((t) => !/\d/.test(t) && t !== "num" && t !== "xaxx" && t !== "xexx")
     .filter((t) => t.length >= 2 && !PARTICULAS.has(t))
     .map((t) => ABREVIATURAS[t] ?? t);
 }
@@ -319,7 +322,15 @@ function fechaLegible(iso: string): string {
  *    después de la venta) y no esté en el futuro.
  * 3. Lo que no cuadra: una entrega anterior a la venta, en el futuro, o un
  *    documento sin ninguna fecha.
+ *
+ * Una `fechaEntrega` de más de un mes antes que las demás fechas del
+ * documento no se toma en cuenta: no se entrega material meses antes de
+ * venderlo. Es un sello mal leído ("22/DIC/26" leído como 22/01/2026) o un
+ * fechador sin cambiar de año, y se sigue con el paso 2.
  */
+/** Días antes de las demás fechas del documento a partir de los cuales una fecha de entrega es imposible. */
+const DIAS_SELLO_IMPOSIBLE = 31;
+
 export function revisarFechaEntrega(
   a: Pick<AnalisisDocumento, "fechas" | "fechaEntrega">,
   declarada: string,
@@ -329,6 +340,17 @@ export function revisarFechaEntrega(
     const d = diasEntre(f, declarada);
     return d !== null && Math.abs(d) <= 1;
   };
+  const otras = a.fechas.filter((f) => f.slice(0, 10) !== a.fechaEntrega?.slice(0, 10) && diasEntre(f, hoy) !== null);
+  const antesDeTodo =
+    a.fechaEntrega != null &&
+    otras.length > 0 &&
+    otras.every((f) => {
+      const d = diasEntre(f, a.fechaEntrega!);
+      return d !== null && d > DIAS_SELLO_IMPOSIBLE;
+    });
+  if (antesDeTodo) {
+    a = { fechas: otras, fechaEntrega: null };
+  }
   if (a.fechaEntrega) {
     return cerca(a.fechaEntrega)
       ? { ok: true, detalle: "La fecha de entrega coincide con la del documento." }

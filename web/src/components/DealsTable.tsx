@@ -111,6 +111,46 @@ function IconoSubir() {
   );
 }
 
+function IconoVer() {
+  return (
+    <svg className="accion-fila__icono" viewBox="0 0 16 16" aria-hidden focusable="false">
+      <path
+        d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+/**
+ * Vista del admin: un botón visible para abrir el documento. En la tienda
+ * el archivo se abre tocando la píldora de fecha; al equipo de Aviva le
+ * sirve verlo como acción, y también el documento en revisión o el que
+ * rechazó, que la tienda no puede abrir.
+ */
+function VerDocumento({
+  dealId,
+  tipo,
+  revision = false,
+  children,
+}: {
+  dealId: string;
+  tipo: "cotizacion" | "comprobante";
+  revision?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ArchivoLink dealId={dealId} tipo={tipo} revision={revision} className="accion-fila">
+      <IconoVer />
+      {children}
+    </ArchivoLink>
+  );
+}
+
 /** Milestone date columns: a dated "listo" pill once HubSpot reports it, muted "Pendiente" until then. */
 /**
  * Crédito liberado es el momento en que nace el vale del cliente, así que
@@ -194,6 +234,7 @@ function UploadCell({
   antesDeEntregar = false,
   revision,
   permitirCorregir = false,
+  verDocumentos = null,
 }: {
   estatus: "pendiente" | "completado";
   dateIso: string | null;
@@ -212,8 +253,17 @@ function UploadCell({
   revision?: RevisionDocumento | null;
   /** Vista del admin: se puede reemplazar un documento ya verificado. */
   permitirCorregir?: boolean;
+  /** Vista del admin: botones para abrir el documento vigente, el que está en revisión y el rechazado. */
+  verDocumentos?: { dealId: string; tipo: "cotizacion" | "comprobante" } | null;
 }) {
   const verificado = estatus === "completado";
+  const verVigente =
+    verDocumentos && archivo ? <VerDocumento {...verDocumentos}>Ver documento</VerDocumento> : null;
+  const verRevision = verDocumentos && revision ? (
+    <VerDocumento {...verDocumentos} revision>
+      {revision.estado === "rechazado" ? "Ver el rechazado" : "Ver el que está en revisión"}
+    </VerDocumento>
+  ) : null;
   // Lo verificado ya no se toca desde la tienda (ver arriba).
   const puedeReemplazar = Boolean(onUpload) && (!verificado || permitirCorregir);
   // La revisión va primero: si la tienda reemplazó un documento ya
@@ -225,6 +275,8 @@ function UploadCell({
         <span className="cell-review" title="El equipo de Aviva está revisando este documento">
           En revisión
         </span>
+        {verRevision}
+        {verVigente}
         {puedeReemplazar && (
           <button type="button" className="accion-fila" onClick={onUpload}>
             <IconoSubir />
@@ -266,7 +318,9 @@ function UploadCell({
         ) : (
           pill
         )}
+        {verVigente}
         {rechazo}
+        {rechazo && verRevision}
         {puedeReemplazar && (
           <button type="button" className="accion-fila" onClick={onUpload}>
             <IconoSubir />
@@ -276,13 +330,35 @@ function UploadCell({
       </div>
     );
   }
-  if (!onUpload) return rechazo ?? <span className="cell-pending">Pendiente</span>;
+  if (!onUpload) {
+    if (!rechazo && !verVigente) return <span className="cell-pending">Pendiente</span>;
+    return (
+      <div className="cell-upload-done">
+        {rechazo ?? <span className="cell-pending">Pendiente</span>}
+        {rechazo && verRevision}
+        {verVigente}
+      </div>
+    );
+  }
   if (rechazo) {
     return (
       <div className="cell-upload-done">
         {rechazo}
+        {verRevision}
+        {verVigente}
         <button type="button" className="upload-button" onClick={onUpload}>
           <span aria-hidden>↑</span> Subir otro
+        </button>
+      </div>
+    );
+  }
+  if (verVigente) {
+    return (
+      <div className="cell-upload-done">
+        {verVigente}
+        <button type="button" className="accion-fila" onClick={onUpload}>
+          <IconoSubir />
+          {ctaLabel}
         </button>
       </div>
     );
@@ -390,6 +466,7 @@ export function DealsTable({
   onValidarCodigo,
   mostrarVerificacion = false,
   permitirCorregir = false,
+  verDocumentos = false,
   origenDisposicion,
   onAvisoDesembolso,
   notaCliente,
@@ -427,6 +504,8 @@ export function DealsTable({
   mostrarVerificacion?: boolean;
   /** Vista del admin: permite reemplazar documentos ya verificados. La tienda no puede. */
   permitirCorregir?: boolean;
+  /** Vista del admin: botones para abrir cada documento, también el que está en revisión o se rechazó. */
+  verDocumentos?: boolean;
   /**
    * Vista del admin: reenvía a Slack el aviso de "listo para desembolso"
    * de una solicitud con comprobante verificado. Omitir en la tienda.
@@ -543,6 +622,7 @@ export function DealsTable({
                   ctaLabel="Subir cotización"
                   historica={historica}
                   permitirCorregir={permitirCorregir}
+                  verDocumentos={verDocumentos ? { dealId: deal.dealId, tipo: "cotizacion" } : null}
                   onUpload={
                     onUploadCotizacion
                       ? () => onUploadCotizacion(deal.dealId)
@@ -586,6 +666,7 @@ export function DealsTable({
                   historica={historica}
                   antesDeEntregar={!historica && !ventaHecha(deal)}
                   permitirCorregir={permitirCorregir}
+                  verDocumentos={verDocumentos ? { dealId: deal.dealId, tipo: "comprobante" } : null}
                   onUpload={
                     onUploadComprobante
                       ? () => onUploadComprobante(deal.dealId)
