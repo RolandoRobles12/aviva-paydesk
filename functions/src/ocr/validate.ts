@@ -255,16 +255,19 @@ function esSoloCuentas(senal: string): boolean {
 }
 
 /**
- * Cuánto pueden no cuadrar las partidas con el subtotal o el total: un peso,
- * o 0.5% del total si es más. Las diferencias chicas son redondeo de precios
- * con IVA, un flete o maniobra sin desglosar, o un dígito mal leído; quien
- * altera un total para financiar de más lo cambia mucho más que eso.
+ * Cuánto puede el total pasarse de lo que suman las partidas antes de ir a
+ * revisión: 5%. Las diferencias chicas son redondeo de precios con IVA, un
+ * flete o maniobra sin desglosar, o un dígito mal leído, y revisarlas solo
+ * frena a las tiendas. Quien altera un total para financiar de más lo cambia
+ * mucho más que eso (7,970 → 8,970 es 12%).
  */
-function toleranciaPartidas(total: number): number {
-  return Math.max(1.01, total * 0.005);
-}
+const TOLERANCIA_PARTIDAS = 0.05;
 
-/** Las partidas suman el subtotal (si el IVA va aparte) o el total, con la tolerancia de arriba. */
+/**
+ * El total (o el subtotal, si el IVA va aparte) no está inflado sobre la
+ * suma de las partidas. Solo se revisa hacia arriba: si las partidas suman
+ * más que el total (un descuento sin desglosar), a Aviva no le cuesta nada.
+ */
 function partidasCuadran(
   a: Pick<AnalisisDocumento, "sumaPartidas" | "subtotal" | "montoTotal" | "montoEnLetra" | "totalesTickets">,
 ): {
@@ -275,12 +278,12 @@ function partidasCuadran(
   if (a.totalesTickets.length > 1) return { ok: true, detalle: "" };
   const total = a.montoTotal ?? a.montoEnLetra;
   const [contra, nombre] = a.subtotal != null ? [a.subtotal, "el subtotal"] : [total, "el total del documento"];
-  if (a.sumaPartidas == null || contra == null || Math.abs(a.sumaPartidas - contra) <= toleranciaPartidas(contra)) {
-    return { ok: true, detalle: "" };
-  }
+  if (a.sumaPartidas == null || contra == null) return { ok: true, detalle: "" };
+  const deMas = contra - a.sumaPartidas;
+  if (deMas <= Math.max(1.01, a.sumaPartidas * TOLERANCIA_PARTIDAS)) return { ok: true, detalle: "" };
   return {
     ok: false,
-    detalle: `Las partidas suman ${PESOS.format(a.sumaPartidas)}, pero ${nombre} es ${PESOS.format(contra)}.`,
+    detalle: `Las partidas suman ${PESOS.format(a.sumaPartidas)}, pero ${nombre} es ${PESOS.format(contra)} (${Math.round((deMas / a.sumaPartidas) * 100)}% más).`,
   };
 }
 

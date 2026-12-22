@@ -377,12 +377,17 @@ describe("tickets de envío y otros casos que caían en revisión sin motivo", (
     expect(fallidas(r)).toEqual([]);
   });
 
-  it("partidas contra el total: tolera 0.5%, no más", () => {
-    // Construrama HUA: partidas 7,970 por un total de 8,000 (0.375%).
+  it("partidas contra el total: solo revisa un total inflado más de 5%", () => {
+    // Construrama HUA: partidas 7,970 por un total de 8,000 (0.4%).
     const cot = { ...base, nombreCliente: "GIOVANNI ADOLFO GOMEZ PINACHO", montoTotal: 8000, montos: [8000], sumaPartidas: 7970 };
     const ctx = { tipo: "cotizacion" as const, cliente: "Giovanni Adolfo Gomez Pinacho", montoDeclarado: 8000 };
     expect(fallidas(validarAnalisis({ ...ctx, analisis: cot }))).toEqual([]);
-    expect(fallidas(validarAnalisis({ ...ctx, analisis: { ...cot, sumaPartidas: 7900 } }))).toEqual(["alteracion"]);
+    expect(fallidas(validarAnalisis({ ...ctx, analisis: { ...cot, sumaPartidas: 7700 } }))).toEqual([]);
+    const inflado = validarAnalisis({ ...ctx, analisis: { ...cot, sumaPartidas: 7000 } });
+    expect(fallidas(inflado)).toEqual(["alteracion"]);
+    expect(inflado.reglas.find((x) => x.id === "alteracion")?.detalle).toContain("14% más");
+    // Partidas que suman más que el total (un descuento): no le cuesta nada a Aviva.
+    expect(fallidas(validarAnalisis({ ...ctx, analisis: { ...cot, sumaPartidas: 9500 } }))).toEqual([]);
   });
 
   it("una cifra sobrescrita sigue siendo alteración aunque hable de sumas", () => {
