@@ -9,13 +9,16 @@ const base: AnalisisDocumento = {
   nombreCliente: "Juan Pérez López",
   nombreRecibe: null,
   montoTotal: 11600,
+  totalesTickets: [],
   montoEnLetra: null,
   montos: [10000, 1600, 11600],
   sumaPartidas: null,
+  subtotal: null,
   fechas: ["2025-03-12"],
   fechaEntrega: null,
   tieneFirma: null,
   evidenciaEntrega: null,
+  pendientesEntrega: [],
   senalesAlteracion: [],
   observaciones: "",
 };
@@ -276,6 +279,134 @@ describe("redondeo: monto capturado y partidas", () => {
       analisis: { ...cotizacion, senalesAlteracion: ["El total tiene otra tipografía; la suma difiere en centavos."] },
     });
     expect(fallidas(r)).toEqual(["alteracion"]);
+  });
+});
+
+describe("tickets de envío y otros casos que caían en revisión sin motivo", () => {
+  // Construrama ZAC, solicitud 68714709834: cuatro tickets de ENVIOS de la
+  // misma compra en una foto, con las partidas palomeadas por el repartidor,
+  // "C. Aviva" y el teléfono del cliente escritos a mano.
+  const envios: AnalisisDocumento = {
+    ...base,
+    tipoDetectado: "nota_de_remision",
+    emisor: "Construrama",
+    nombreCliente: "EZEQUIEL ESCOBEDO PACHECO",
+    montoTotal: 18457.26,
+    totalesTickets: [5781.47, 8643.81, 3911.23, 120.75],
+    montos: [5781.47, 8643.81, 3911.23, 120.75],
+    fechas: ["2026-11-27"],
+    tieneFirma: true,
+    evidenciaEntrega: true,
+  };
+  const comprobante = { tipo: "comprobante" as const, cliente: "Ezequiel Escobedo Pacheco", hoy: "2026-12-22" };
+
+  it("varios tickets de ENVIOS del mismo cliente valen como un comprobante", () => {
+    const r = validarAnalisis({ ...comprobante, analisis: envios, fechaDeclarada: "2026-11-28" });
+    expect(fallidas(r)).toEqual([]);
+  });
+
+  it("con varios tickets no se comparan partidas contra un total único", () => {
+    const r = validarAnalisis({ ...comprobante, analisis: { ...envios, sumaPartidas: 5781.47 }, fechaDeclarada: "2026-11-28" });
+    expect(fallidas(r)).toEqual([]);
+  });
+
+  it("en una cotización de varios tickets, el monto se compara con la suma de sus totales", () => {
+    // Josefina: 18,000.24 + 1,999.72 = 19,999.96 por un crédito de 20,000.
+    const r = validarAnalisis({
+      tipo: "cotizacion",
+      cliente: "Josefina Rodriguez Hernandez",
+      montoDeclarado: 20000,
+      analisis: {
+        ...envios,
+        tipoDetectado: "nota_de_venta",
+        nombreCliente: "JOSEFINA RODRIGUEZ HERNANDEZ A",
+        montoTotal: null,
+        totalesTickets: [18000.24, 1999.72],
+        montos: [18000.24, 1999.72],
+      },
+    });
+    expect(fallidas(r)).toEqual([]);
+  });
+
+  it("“AVIVA” junto al nombre del cliente no lo vuelve otra persona", () => {
+    expect(nombreCoincide("RUFINA FUENTES ALAVEZ AVIVA", "Rufina Fuentes Alavez")).toBe(true);
+  });
+
+  it("“PROYECTOS AVIVA” es la cuenta de Aviva, no otra persona: basta la firma de recibido", () => {
+    expect(esNombreGenerico("PROYECTOS AVIVA")).toBe(true);
+    expect(esNombreGenerico("Credito Aviva")).toBe(true);
+    expect(esNombreGenerico("Juan Aviva")).toBe(false);
+    const r = validarAnalisis({
+      ...comprobante,
+      cliente: "Daniel Rodriguez Herrera",
+      analisis: { ...envios, nombreCliente: "PROYECTOS AVIVA", totalesTickets: [] },
+      fechaDeclarada: "2026-11-28",
+    });
+    expect(fallidas(r)).toEqual([]);
+  });
+
+  it("el material pendiente de entregar va a revisión con su propio motivo, no como alteración", () => {
+    const r = validarAnalisis({
+      ...comprobante,
+      analisis: { ...envios, pendientesEntrega: ["Pendiente Entregar La Pintura Blanco Ostion"] },
+      fechaDeclarada: "2026-11-28",
+    });
+    expect(fallidas(r)).toEqual(["pendiente"]);
+    expect(r.reglas.find((x) => x.id === "pendiente")?.detalle).toContain("Pintura Blanco Ostion");
+  });
+
+  it("las cuentas que el modelo reporta como alteración las decide el código", () => {
+    // Construrama PIN: partidas 6,770.00 + 115.20 = 6,885.20, subtotal leído 6,886.20.
+    const r = validarAnalisis({
+      tipo: "comprobante",
+      cliente: "Mariela Romo Bocanegra",
+      hoy: "2026-12-22",
+      fechaDeclarada: "2026-11-28",
+      analisis: {
+        ...envios,
+        nombreCliente: "MARIELA ROMO BOCANEGRA",
+        totalesTickets: [],
+        montoTotal: 7436.02,
+        sumaPartidas: 6885.2,
+        subtotal: 6886.2,
+        senalesAlteracion: [
+          "El subtotal impreso (6,886.20) no coincide con la suma de las partidas (6,770.00 + 115.20 = 6,885.20); el IVA de 550.82 sí corresponde a 6,885.20, lo que sugiere una cifra alterada en el subtotal.",
+        ],
+      },
+    });
+    expect(fallidas(r)).toEqual([]);
+  });
+
+  it("partidas contra el total: tolera 0.5%, no más", () => {
+    // Construrama HUA: partidas 7,970 por un total de 8,000 (0.375%).
+    const cot = { ...base, nombreCliente: "GIOVANNI ADOLFO GOMEZ PINACHO", montoTotal: 8000, montos: [8000], sumaPartidas: 7970 };
+    const ctx = { tipo: "cotizacion" as const, cliente: "Giovanni Adolfo Gomez Pinacho", montoDeclarado: 8000 };
+    expect(fallidas(validarAnalisis({ ...ctx, analisis: cot }))).toEqual([]);
+    expect(fallidas(validarAnalisis({ ...ctx, analisis: { ...cot, sumaPartidas: 7900 } }))).toEqual(["alteracion"]);
+  });
+
+  it("una cifra sobrescrita sigue siendo alteración aunque hable de sumas", () => {
+    const r = validarAnalisis({
+      tipo: "cotizacion",
+      cliente: "Juan Pérez López",
+      montoDeclarado: 11600,
+      analisis: { ...base, senalesAlteracion: ["El total está sobrescrito a mano y no coincide con la suma de las partidas."] },
+    });
+    expect(fallidas(r)).toEqual(["alteracion"]);
+  });
+
+  it("la tienda puede capturar el crédito aprobado cuando el cliente pone la diferencia", () => {
+    // Construrama IXT: capturó 20,000 (el crédito) por una cotización de 22,000.
+    const cot = { ...base, nombreCliente: "SERGIO SEGUNDO GUZMAN", montoTotal: 22000, montos: [22000] };
+    const ctx = { tipo: "cotizacion" as const, cliente: "Sergio Segundo Guzman", montoDeclarado: 20000, analisis: cot };
+    expect(fallidas(validarAnalisis({ ...ctx, montoAprobado: 20000 }))).toEqual([]);
+    // Sin ese crédito aprobado, capturar 2,000 de menos sigue pidiendo revisión.
+    expect(fallidas(validarAnalisis({ ...ctx, montoAprobado: 25000 }))).toEqual(["monto"]);
+    expect(fallidas(validarAnalisis(ctx))).toEqual(["monto"]);
+    // Y un documento por menos del crédito, también.
+    expect(
+      fallidas(validarAnalisis({ ...ctx, montoAprobado: 20000, analisis: { ...cot, montoTotal: 18000, montos: [18000] } })),
+    ).toEqual(["monto"]);
   });
 });
 

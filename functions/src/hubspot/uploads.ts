@@ -228,7 +228,10 @@ async function subirDocumento(
       cliente: deal?.cliente ?? null,
       file,
       ...(capturado.tipo === "cotizacion"
-        ? { montoDeclarado: capturado.montoTotalCompra ? Number(capturado.montoTotalCompra) : null }
+        ? {
+            montoDeclarado: capturado.montoTotalCompra ? Number(capturado.montoTotalCompra) : null,
+            montoAprobado: deal?.montoAprobado ?? null,
+          }
         : { fechaDeclarada: capturado.fechaEntrega || null }),
       esAdmin,
       // Se verifica igual, para que el administrador vea qué encontró

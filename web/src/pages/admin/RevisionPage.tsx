@@ -62,6 +62,7 @@ function Tarjeta({ r, onResuelta }: { r: RevisionPendiente; onResuelta: (texto: 
   const [error, setError] = useState<string | null>(null);
   const v = r.verificacion;
   const leido = v?.datos;
+  const tickets = leido?.totalesTickets ?? [];
   const c = r.revision.capturado;
   const noVerificado = !v || v.estado === "no-verificado";
 
@@ -176,14 +177,25 @@ function Tarjeta({ r, onResuelta }: { r: RevisionPendiente; onResuelta: (texto: 
               <dd>{TIPO_DETECTADO[leido.tipoDetectado ?? ""] ?? leido.tipoDetectado ?? "—"}</dd>
               <dt>Cliente</dt>
               <dd>{leido.nombreCliente ?? "—"}</dd>
-              {r.tipo === "cotizacion" ? (
+              {tickets.length > 1 && (
                 <>
                   <dt>Total</dt>
                   <dd>
-                    {moneda(leido.montoTotal ?? leido.montoEnLetra)}
-                    {leido.montoTotal == null && leido.montoEnLetra != null && " (con letra)"}
+                    {moneda(tickets.reduce((s, n) => s + n, 0))} (suma de {tickets.length} tickets:{" "}
+                    {tickets.map((n) => moneda(n)).join(" + ")})
                   </dd>
                 </>
+              )}
+              {r.tipo === "cotizacion" ? (
+                tickets.length <= 1 && (
+                  <>
+                    <dt>Total</dt>
+                    <dd>
+                      {moneda(leido.montoTotal ?? leido.montoEnLetra)}
+                      {leido.montoTotal == null && leido.montoEnLetra != null && " (con letra)"}
+                    </dd>
+                  </>
+                )
               ) : (
                 <>
                   <dt>Recibió</dt>
@@ -200,6 +212,12 @@ function Tarjeta({ r, onResuelta }: { r: RevisionPendiente; onResuelta: (texto: 
                         ? "No"
                         : "—"}
                   </dd>
+                  {!!leido.pendientesEntrega?.length && (
+                    <>
+                      <dt>Falta entregar</dt>
+                      <dd>{leido.pendientesEntrega.join("; ")}</dd>
+                    </>
+                  )}
                 </>
               )}
               <dt>Fechas</dt>
